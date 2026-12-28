@@ -4,6 +4,7 @@ import re
 import time
 from functools import lru_cache
 
+from langchain_core.messages import SystemMessage
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.rate_limiters import InMemoryRateLimiter
@@ -66,6 +67,7 @@ def remove_thinking(text):
 
 def make_agent(role, style="Answer in 2 short bullets."):
     """Return a runnable: .invoke({"task": "..."}) -> text answer."""
+    # the instructions are passed as a ready message, so braces in them (JSON examples) stay as written
     prompt = ChatPromptTemplate.from_messages(
-        [("system", f"You are the {role}. {style}{config.RULES}"), ("human", "{task}")])
+        [SystemMessage(content=f'You are the {role}. {style}{config.RULES}'), ('human', '{task}')])
     return prompt | get_llm() | StrOutputParser() | remove_thinking

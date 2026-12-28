@@ -10,7 +10,7 @@ API_KEY_ENV = "GROQ_API_KEY"
 HOST, PORT = "127.0.0.1", 8000
 
 # Groq's free tier allows 8000 tokens a minute, so agents take turns. Raise this on a paid plan.
-REQUESTS_PER_MINUTE = float(os.getenv("OFFICE_REQUESTS_PER_MINUTE", "8"))
+REQUESTS_PER_MINUTE = float(os.getenv("OFFICE_REQUESTS_PER_MINUTE", "12"))
 
 # The five department heads: short name -> full role description used in prompts.
 HEADS = {

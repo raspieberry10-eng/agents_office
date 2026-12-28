@@ -97,8 +97,79 @@ function showTasks(tasks) {
   showTab(Object.keys(DEPARTMENTS)[0]);
 }
 
-function onEvent({ id, status, out, error }) {
+let current = {};                // the run on screen: {run_id, goal, report}
+
+function onExtra(e) {                // reviews, messages between departments, approvals
+  if (e.type === "run") current = { run_id: e.run_id, goal: $("obj").value.trim() };
+  if (e.type === "review") {
+    $("t-" + e.target).insertAdjacentHTML("afterbegin", `<span class="flag">Sent back by ${e.head}: ${esc(e.note)}</span>`);
+    setStatus(e.target, "think", "Revising");
+  }
+  if (e.type === "reviewed") {
+    setStatus(e.target, "done", "Revised");
+    const flag = $("t-" + e.target).querySelector(".flag");
+    flag.textContent = flag.textContent.replace("Sent back", "Revised after review");
+  }
+  if (e.type === "message") {
+    if (!$("talk").innerHTML) $("talk").innerHTML = '<div class="card"><h3>Messages between departments</h3></div>';
+    $("talk").firstChild.insertAdjacentHTML("beforeend",
+      `<div class="msg"><b>${e.from} &rarr; ${e.to}:</b> ${md(e.question)}<div class="reply">${bullets(e.reply)}</div></div>`);
+  }
+  if (e.type === "approvals") showApprovals(e.items);
+}
+
+function showApprovals(items) {
+  $("approvals").innerHTML = `<div class="card"><h3>Waiting for your approval</h3>
+    <p class="muted">Nothing is created until you approve it. Approving creates one file and uses 4 model requests.</p>
+    ${items.map(a => `<div class="act" data-tool="${a.tool}"><div><b>${a.title}</b><small>${a.agent} &middot; ${a.file}</small></div>
+      <div class="btns"><button class="yes">Approve</button><button class="no">Reject</button></div><div class="out"></div></div>`).join("")}</div>`;
+  document.querySelectorAll(".act").forEach(el => {
+    el.querySelector(".yes").onclick = () => decide(el, "approve");
+    el.querySelector(".no").onclick = () => decide(el, "reject");
+  });
+}
+
+async function decide(el, decision) {
+  const buttons = el.querySelectorAll("button"), out = el.querySelector(".out");
+  buttons.forEach(b => b.disabled = true);
+  out.innerHTML = decision === "approve" ? "Working " + thinking : "";
+  try {
+    const res = await (await fetch("/api/approve", { method: "POST",
+      body: JSON.stringify({ ...current, tool: el.dataset.tool, decision }) })).json();
+    if (res.error) throw res.error;
+    if (res.status === "REJECTED") { out.textContent = "Rejected. Nothing was created."; return; }
+    const url = URL.createObjectURL(new Blob([res.content], { type: "text/plain" }));
+    out.innerHTML = `<a href="${url}" download="${res.file}">Download ${res.file}</a>
+      <details><summary>Preview</summary><pre>${esc(res.content)}</pre></details>`;
+  } catch (e) {
+    out.textContent = "Error: " + e;
+    buttons.forEach(b => b.disabled = false);
+  }
+}
+
+const nice = t => { const s = String(t).replace(/_/g, " ").toLowerCase(); return s.charAt(0).toUpperCase() + s.slice(1); };
+const clock = t => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+async function toggleHistory() {
+  const box = $("history");
+  if (!box.hidden) return box.hidden = true;
+  const { runs, activity } = await (await fetch("/api/history")).json();
+  box.innerHTML = `<div class="hhead"><h3>History</h3><button id="histClose" aria-label="Close">&times;</button></div>
+    <h4>Past runs</h4>${runs.map(r => `<details class="run"><summary><b>${esc(r.goal)}</b>
+        <span class="pill ${r.status === "FAILED" ? "bad" : ""}">${nice(r.status)}</span>
+        <small>Run ${r.id} &middot; ${r.done} of ${r.total} tasks &middot; ${new Date(r.created).toLocaleString()}</small></summary>
+        ${r.report ? bullets(r.report) : '<p class="muted">No report.</p>'}</details>`).join("") || '<p class="muted">No runs yet.</p>'}
+    <h4>Recent activity</h4><ol class="feed">${activity.map(a => `<li><time>${clock(a.created)}</time>
+        <div><b>${esc(a.actor)}</b> ${esc(nice(a.action))}${a.detail ? `<small>${esc(a.detail)}</small>` : ""}</div></li>`).join("")
+      || '<li class="muted">Nothing yet.</li>'}</ol>`;
+  box.hidden = false;
+  $("histClose").onclick = toggleHistory;
+}
+
+function onEvent(e) {
+  const { id, status, out, error } = e;
   if (error) throw error;
+  if (e.type) return onExtra(e);
   const start = status === "start";
   const busy = (node, label) => setStatus(node, "think", thinking + " " + label);
 
@@ -110,6 +181,7 @@ function onEvent({ id, status, out, error }) {
     drawLines();
   } else if (id === "REPORT") {
     if (start) return busy("CEO", "writing report");
+    current.report = out;
     setStatus("CEO", "done", "Report sent"); setLine("OWNER", "back");
     setTimeout(() => setLine("OWNER", "ok"), 1500);
     $("final").innerHTML = `<div class="card final"><h3>CEO &rarr; Owner: final report</h3><div class="tiles">${reportHtml(out)}</div></div>`;
@@ -124,7 +196,9 @@ function onEvent({ id, status, out, error }) {
     setTimeout(() => setLine(id, "ok"), 1200);
   } else {                                      // a specialist
     if (start) { busy(id, "working"); return setLine(id, "on"); }
-    $("t-" + id).querySelector(".wait").outerHTML = bullets(out);
+    const note = $("t-" + id);
+    note.querySelectorAll("ul,.wait").forEach(e => e.remove());
+    note.insertAdjacentHTML("beforeend", bullets(out));
     setStatus(id, "done", "Done"); setLine(id, "ok");
   }
 }
@@ -135,6 +209,7 @@ async function run() {
   $("go").disabled = true;
   document.querySelector("main").classList.remove("finished");
   $("err").textContent = ""; $("grid").innerHTML = ""; $("final").innerHTML = ""; $("tabs").innerHTML = "";
+  $("talk").innerHTML = ""; $("approvals").innerHTML = "";
   ["OWNER", "CEO", ...Object.keys(DEPARTMENTS), ...SPECIALISTS.map(s => s.id)].forEach(k => { setStatus(k, "", "&nbsp;"); lineState[k] = ""; });
   hideTeam();
   setStatus("OWNER", "done", "Goal sent"); setLine("CEO", "on");
@@ -168,6 +243,8 @@ async function init() {
     $("chips").append(c);
   });
   $("go").onclick = run;
+  $("histBtn").onclick = toggleHistory;
+  addEventListener("keydown", e => { if (e.key === "Escape") $("history").hidden = true; });
   $("obj").oninput = showGoal;
   $("obj").onkeydown = e => { if (e.key === "Enter") run(); };
   addEventListener("resize", drawLines);

@@ -1,10 +1,10 @@
-"""Tiny web server: serves the dashboard (office/static) and one streaming API."""
+"""Tiny web server: serves the dashboard (office/static) and a small JSON API."""
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock
 
-from . import config, workflow
+from . import config, db, tools, workflow
 
 STATIC = Path(__file__).parent / "static"
 FILES = {  # only these files can be requested
@@ -12,6 +12,42 @@ FILES = {  # only these files can be requested
     "/static/style.css": ("style.css", "text/css"),
     "/static/app.js": ("app.js", "text/javascript"),
 }
+
+
+def friendly(error):
+    msg = str(error)
+    if "429" not in msg:
+        return msg
+    return ("Every model has used its free daily limit. Try again later." if "per day" in msg
+            else "Groq free limit reached. Wait a minute and try again.")
+
+
+def approve(body):
+    """The Owner approves or rejects one tool. Only an approved tool runs, and only once."""
+    run_id, tool = int(body.get("run_id", 0)), str(body.get("tool", ""))
+    if tool != tools.TOOL:
+        raise ValueError("unknown tool")
+    if db.query("SELECT 1 FROM approvals WHERE run_id=? AND tool=? AND status!='FAILED'", run_id, tool):
+        raise ValueError("this action was already decided")
+
+    def record(status, result=""):
+        db.query("INSERT OR REPLACE INTO approvals VALUES (?,?,?,?,?)", run_id, tool, status, result, db.now())
+        db.log(run_id, "Owner", status.lower() + " " + tool)
+
+    if body.get("decision") != "approve":
+        record("REJECTED")
+        return {"status": "REJECTED"}
+    saved = db.query("SELECT goal, report FROM runs WHERE id=?", run_id)  # empty on a fresh Vercel server
+    goal = saved[0]["goal"] if saved else str(body.get("goal", ""))[:300]
+    report = saved[0]["report"] if saved else str(body.get("report", ""))[:3000]
+    record("APPROVED")
+    try:
+        out = tools.run_tool(tool, goal, report)
+    except Exception:
+        record("FAILED")
+        raise
+    record("COMPLETED", out["content"])
+    return {"status": "COMPLETED", **out}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -29,15 +65,29 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/config":
             team = [{"id": k, "name": n, "head": h} for k, (n, h, _) in config.SPECIALISTS.items()]
             return self._send(json.dumps({"departments": config.DEPARTMENTS, "specialists": team}), "application/json")
+        if self.path == "/api/history":
+            return self._send(json.dumps(db.history()), "application/json")
         if self.path in FILES:
             name, ctype = FILES[self.path]
             return self._send((STATIC / name).read_bytes(), ctype)
         self._send("Not found", "text/plain", 404)
 
+    def _body(self):
+        return json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+
     def do_POST(self):
+        if self.path == "/api/run":
+            return self._run()
+        if self.path == "/api/approve":
+            try:
+                result = approve(self._body())
+            except Exception as e:
+                result = {"error": friendly(e)}
+            return self._send(json.dumps(result), "application/json")
+        self._send("Not found", "text/plain", 404)
+
+    def _run(self):
         """Run the office chain, sending one JSON line per event so the page updates live."""
-        if self.path != "/api/run":
-            return self._send("Not found", "text/plain", 404)
         lock = Lock()  # departments run in parallel threads
 
         def emit(event):
@@ -49,16 +99,21 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
+        run_id = None
         try:
-            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
-            objective = str(body.get("objective", "")).strip()[:300]
-            workflow.build_office(emit).invoke({"objective": objective})
+            objective = str(self._body().get("objective", "")).strip()[:300]
+            run_id = db.query("INSERT INTO runs VALUES (NULL,?,?,?,?)", db.now(), objective, "IN_PROGRESS", "")
+            db.log(run_id, "Owner", "goal set", objective)
+            emit({"type": "run", "run_id": run_id})
+            report = workflow.build_office(emit, run_id).invoke({"objective": objective})
+            db.query("UPDATE runs SET status='APPROVAL_REQUIRED', report=? WHERE id=?", report, run_id)
+            emit({"type": "approvals", "items": tools.proposals()})
         except Exception as e:
-            msg = str(e)
-            if "429" in msg:
-                msg = ("Groq's free daily limit is used up. Try again later or set OFFICE_MODEL to another model."
-                       if "per day" in msg else "Groq free limit reached. Wait a minute and run again.")
-            emit({"error": msg})
+            if run_id:
+                db.query("UPDATE runs SET status='FAILED' WHERE id=?", run_id)
+                db.query("UPDATE tasks SET status='FAILED' WHERE run_id=? AND status='IN_PROGRESS'", run_id)
+                db.log(run_id, "system", "run failed", e)
+            emit({"error": friendly(e)})
 
     def log_message(self, fmt, *args):  # keep the console quiet
         pass

@@ -4,7 +4,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Agentic Office</title>
 <link rel="stylesheet" href="/static/style.css">
-<header><div><h1>Agentic Office</h1><span class="badge">33 AI agents &middot; Built with LangChain</span></div></header>
+<header><div><h1>Agentic Office</h1><nav><span class="badge">33 AI agents &middot; Built with LangChain</span><button id="histBtn">History</button></nav></div></header>
+<aside id="history" aria-label="History" hidden></aside>
 <main>
   <section class="hero">
     <h2>What should your office work on?</h2>
@@ -23,6 +24,8 @@
   <div id="final"></div>
   <div class="tabs" id="tabs"></div>
   <div id="grid"></div>
+  <div id="talk"></div>
+  <div id="approvals"></div>
 </main>
 <script src="/static/app.js"></script>
 </html>

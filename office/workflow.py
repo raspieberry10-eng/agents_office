@@ -1,70 +1,145 @@
-"""The whole office as one LangChain chain: CEO plans -> departments in parallel -> CEO reports."""
+"""The office as one LangChain chain:
+CEO plans -> departments work in parallel (heads review) -> heads talk to each other -> CEO reports.
+"""
 from langchain_core.exceptions import OutputParserException
 from langchain_core.output_parsers import JsonOutputParser
 from langchain_core.runnables import RunnableLambda, RunnableParallel, RunnablePassthrough
 
+from . import db
 from .agents import make_agent
 from .config import HEADS, SPECIALISTS
 
+MAX_MESSAGES = 3  # questions between departments in one run
 
-def build_office(emit):
-    """Return a chain: .invoke({"objective": "..."}). `emit(event)` is told when each agent starts and ends."""
 
-    def step(step_id, agent, ask, result=lambda state, answer: answer):
-        """One agent as a chain step: ask(state) builds its input, result(state, answer) its output."""
-        def run(state):
-            emit({"id": step_id, "status": "start"})
-            out = result(state, agent.invoke({"task": ask(state)}))
-            emit({"id": step_id, "status": "done", "out": out})
-            return out
-        return RunnableLambda(run)
+def parse_json(text):
+    try:
+        data = JsonOutputParser().parse(text)
+    except OutputParserException:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def can_message(sender, receiver):
+    """Only department heads may talk across departments, and not to themselves."""
+    return sender in HEADS and receiver in HEADS and sender != receiver
+
+
+def build_office(emit, run_id):
+    """Return a chain: .invoke({"objective": "..."}). `emit(event)` is told what happens, as it happens."""
+
+    def work(step_id, agent, task, finished="COMPLETED", show=None):
+        """One agent does one task; its status is recorded and shown."""
+        emit({"id": step_id, "status": "start"})
+        db.set_task(run_id, step_id, "IN_PROGRESS")
+        answer = agent.invoke({"task": task})
+        out = show(answer) if show else answer
+        db.set_task(run_id, step_id, finished, result=str(out))
+        emit({"id": step_id, "status": "done", "out": out})
+        return answer
 
     # 1. CEO writes one task per department
-    def to_tasks(state, answer):
-        try:
-            tasks = JsonOutputParser().parse(answer)
-        except OutputParserException:  # CEO did not return valid JSON: give everyone the objective
-            tasks = {}
-        tasks = tasks if isinstance(tasks, dict) else {}
-        return {role: str(tasks.get(role, state["objective"])) for role in HEADS}
+    def plan(state):
+        roles = "; ".join(f"{k} = {v}" for k, v in HEADS.items())
+        ceo = make_agent("CEO", "Reply ONLY with JSON mapping each of these roles to one specific task sentence "
+                                f"fitting that role: {roles}. No markdown.")
 
-    roles = "; ".join(f"{k} = {v}" for k, v in HEADS.items())
-    plan = step("PLAN",
-                make_agent("CEO", "Reply ONLY with JSON mapping each of these roles to one specific task sentence "
-                                  f"fitting that role: {roles}. No markdown."),
-                lambda s: f"Objective: {s['objective']}",
-                to_tasks)
+        def to_tasks(answer):
+            tasks = parse_json(answer)
+            return {role: str(tasks.get(role, state["objective"])) for role in HEADS}
 
-    # 2. in each department the specialists work one after another, then the head answers
-    def specialist(sid):
-        name, head_role, job = SPECIALISTS[sid]
-        return step(sid,
-                    make_agent(f"{name}, reporting to the {head_role} (your job: {job})"),
-                    lambda s: f"Overall goal: {s['objective']}\nDepartment task: {s['tasks'][head_role]}\n"
-                              f"Teammate notes: {s['notes'] or 'none'}",
-                    lambda s, answer: answer)
+        tasks = to_tasks(work("PLAN", ceo, f"Objective: {state['objective']}", show=to_tasks))
+        for role in HEADS:
+            db.set_task(run_id, role, "ASSIGNED")
+        for sid in SPECIALISTS:
+            db.set_task(run_id, sid, "PENDING")
+        return tasks
 
+    # 2. specialists work one after another; their head reviews, may send one back, and answers
     def department(role):
-        chain = RunnablePassthrough.assign(notes=lambda s: "")
-        for sid, (name, head_role, _) in SPECIALISTS.items():
-            if head_role == role:
-                add_note = RunnableLambda(lambda s, name=name: f"{s['notes']}{name}: {s['latest']}\n")
-                chain = (chain
-                         | RunnablePassthrough.assign(latest=specialist(sid))
-                         | RunnablePassthrough.assign(notes=add_note))
-        return chain | step(role,
-                            make_agent(HEADS[role]),
-                            lambda s: f"Overall goal: {s['objective']}\nYour task from the CEO: {s['tasks'][role]}\n"
-                                      f"Your specialists' notes: {s['notes'] or 'none'}")
+        def run(state):
+            objective, task = state["objective"], state["tasks"][role]
+            members = {sid: s for sid, s in SPECIALISTS.items() if s[1] == role}
+            notes = {}
 
-    # 3. CEO merges the department answers into a short report for the owner
-    report = step("REPORT",
-                  make_agent("CEO", "Write the report to the owner as exactly 5 bullets, one per department in this "
-                                    "order: COO, CFO, CSO, CTO, CMO. Start each bullet with the role in bold. Max 20 "
-                                    "words per bullet, simple words. Then one last bullet starting with "
-                                    "**Needs from you:** listing the 3 most important missing inputs."),
-                  lambda s: f"Objective: {s['objective']}\nDepartment answers: {s['reports']}")
+            def all_notes():
+                return "\n".join(f"{members[s][0]}: {n}" for s, n in notes.items()) or "none"
 
-    return (RunnablePassthrough.assign(tasks=plan)
-            | RunnablePassthrough.assign(reports=RunnableParallel({role: department(role) for role in HEADS}))
-            | report)
+            def ask_specialist(sid, feedback=""):
+                name, _, job = members[sid]
+                agent = make_agent(f"{name}, reporting to the {role} (your job: {job})")
+                notes[sid] = work(sid, agent, f"Overall goal: {objective}\nDepartment task: {task}\n"
+                                              f"Teammate notes: {all_notes()}{feedback}", finished="UNDER_REVIEW")
+
+            for sid in members:
+                ask_specialist(sid)
+
+            others = ", ".join(r for r in HEADS if r != role)
+            head = make_agent(HEADS[role], (
+                'Review your specialists\' notes, then answer. Reply ONLY with JSON: {"answer": "2 short bullets, '
+                'one per line", "redo": null, "ask": null}. If one note is clearly weak or off-task, set redo to '
+                '{"agent": "<specialist name>", "reason": "<what to fix>"}. If you need information from another '
+                f'department, set ask to {{"to": one of {others}, "question": "<one question>"}}.'))
+
+            def to_answer(raw):
+                data = parse_json(raw)
+                text = data.get("answer", raw)
+                return "\n".join(map(str, text)) if isinstance(text, list) else str(text)
+
+            raw = work(role, head, f"Overall goal: {objective}\nYour task from the CEO: {task}\n"
+                                   f"Your specialists' notes:\n{all_notes()}", show=to_answer)
+            data = parse_json(raw)
+
+            redo = data.get("redo") if isinstance(data.get("redo"), dict) else {}
+            target = next((sid for sid, s in members.items() if s[0] == redo.get("agent")), None)
+            revised = ""
+            for sid in members:
+                if sid != target:
+                    db.set_task(run_id, sid, "COMPLETED")
+            if target:
+                reason = str(redo.get("reason", ""))[:200]
+                db.set_task(run_id, target, "REVISION", note=reason)
+                emit({"type": "review", "head": role, "target": target, "note": reason})
+                ask_specialist(target, f"\nYour manager sent your note back. Fix this: {reason}")
+                db.set_task(run_id, target, "COMPLETED")
+                emit({"type": "reviewed", "target": target})
+                revised = f"\nRevised after review, {members[target][0]}: {notes[target]}"
+
+            ask = data.get("ask") if isinstance(data.get("ask"), dict) else None
+            return {"answer": to_answer(raw) + revised, "ask": ask}
+        return RunnableLambda(run)
+
+    # 3. heads ask each other questions, through a permission check
+    def collaborate(state):
+        sent = []
+        for sender, result in state["departments"].items():
+            ask = result["ask"]
+            if not ask or len(sent) >= MAX_MESSAGES:
+                continue
+            receiver, question = str(ask.get("to", "")), str(ask.get("question", ""))[:300]
+            if not can_message(sender, receiver) or not question:
+                db.log(run_id, sender, "message blocked", f"to {receiver}")
+                continue
+            reply = make_agent(HEADS[receiver]).invoke(
+                {"task": f"Overall goal: {state['objective']}\nYour department answer: "
+                         f"{state['departments'][receiver]['answer']}\nThe {sender} asks: {question}"})
+            db.query("INSERT INTO messages VALUES (?,?,?,?,?,?)", run_id, sender, receiver, question, reply, db.now())
+            db.log(run_id, sender, "message to " + receiver, question)
+            emit({"type": "message", "from": sender, "to": receiver, "question": question, "reply": reply})
+            sent.append(f"{sender} asked {receiver}: {question} Reply: {reply}")
+        return "\n".join(sent) or "none"
+
+    # 4. CEO merges everything into a short report for the owner
+    def report(state):
+        ceo = make_agent("CEO", "Write the report to the owner as exactly 5 bullets, one per department in this "
+                                "order: COO, CFO, CSO, CTO, CMO. Start each bullet with the role in bold. Max 20 "
+                                "words per bullet, simple words. Then one last bullet starting with "
+                                "**Needs from you:** listing the 3 most important missing inputs.")
+        answers = {role: r["answer"] for role, r in state["departments"].items()}
+        return work("REPORT", ceo, f"Objective: {state['objective']}\nDepartment answers: {answers}\n"
+                                   f"Messages between departments: {state['messages']}")
+
+    return (RunnablePassthrough.assign(tasks=RunnableLambda(plan))
+            | RunnablePassthrough.assign(departments=RunnableParallel({role: department(role) for role in HEADS}))
+            | RunnablePassthrough.assign(messages=RunnableLambda(collaborate))
+            | RunnableLambda(report))
