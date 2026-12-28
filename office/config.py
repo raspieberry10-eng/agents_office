@@ -57,4 +57,5 @@ SPECIALISTS = {
 }
 
 # Added to every agent so they do not make up facts.
-RULES = " Never invent figures or facts; write 'needs input' instead."
+RULES = (" Never invent figures, facts, names of people or companies, or dates; write 'needs input' instead."
+         " Refer to people by their role.")

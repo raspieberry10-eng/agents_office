@@ -25,6 +25,14 @@ def can_message(sender, receiver):
     return sender in HEADS and receiver in HEADS and sender != receiver
 
 
+def specialist_task(objective, task, job, teammates, feedback=""):
+    """What one specialist is asked. Teammates' notes are there to build on, not to copy."""
+    return (f"Overall goal: {objective}\nDepartment task: {task}\n"
+            f"Already covered by teammates (never repeat or reword any of it):\n{teammates}\n\n"
+            f"Now write ONLY your own part, about {job}. Give new points that are specific to "
+            f"your job and to this goal.{feedback}")
+
+
 def build_office(emit, run_id):
     """Return a chain: .invoke({"objective": "..."}). `emit(event)` is told what happens, as it happens."""
 
@@ -68,8 +76,8 @@ def build_office(emit, run_id):
             def ask_specialist(sid, feedback=""):
                 name, _, job = members[sid]
                 agent = make_agent(f"{name}, reporting to the {role} (your job: {job})")
-                notes[sid] = work(sid, agent, f"Overall goal: {objective}\nDepartment task: {task}\n"
-                                              f"Teammate notes: {all_notes()}{feedback}", finished="UNDER_REVIEW")
+                notes[sid] = work(sid, agent, specialist_task(objective, task, job, all_notes(), feedback),
+                                  finished="UNDER_REVIEW")
 
             for sid in members:
                 ask_specialist(sid)
