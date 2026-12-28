@@ -17,6 +17,7 @@ function setStatus(id, cls, html) {
   const n = $("n-" + id);
   n.classList.remove("think", "done");
   if (cls) n.classList.add(cls);
+  if (cls) n.classList.remove("wait");         // it's this agent's turn: show it
   n.querySelector(".st").innerHTML = html;
 }
 
@@ -28,6 +29,7 @@ function drawLines() {
     return [r.left + r.width / 2 - box.left, (top ? r.top : r.bottom) - box.top];
   };
   const link = (from, to) => {
+    if ($("n-" + to).classList.contains("wait")) return;
     const [x1, y1] = point(from, false), [x2, y2] = point(to, true), m = (y1 + y2) / 2;
     const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
     p.setAttribute("d", `M${x1},${y1} C${x1},${m} ${x2},${m} ${x2},${y2}`);
@@ -41,6 +43,10 @@ function drawLines() {
   });
 }
 const setLine = (id, cls) => { lineState[id] = cls; drawLines(); };
+
+// only the Owner and CEO are on screen until work reaches the others
+const hideTeam = () => [...Object.keys(DEPARTMENTS), ...SPECIALISTS.map(s => s.id)]
+  .forEach(id => $("n-" + id).classList.add("wait"));
 
 // ---------- results ----------
 function showTab(k) {
@@ -80,10 +86,11 @@ function showTasks(tasks) {
     $("grid").insertAdjacentHTML("beforeend", `
       <section class="card panel" id="c-${k}">
         <div class="tag">Task from CEO</div><div class="task">${md(tasks[k])}</div>
-        <div class="team">${team(k).map(s => `<div class="note" id="t-${s.id}"><h4>${s.name}</h4>
-          <div class="sk" style="width:90%"></div><div class="sk" style="width:65%"></div></div>`).join("")}</div>
         <div class="answer"><div class="tag g">${k} answer</div>
           <div class="ans"><div class="sk" style="width:80%"></div><div class="sk" style="width:55%"></div></div></div>
+        <div class="hint">Specialist notes (click a name to open)</div>
+        <div class="team">${team(k).map(s => `<details class="note" id="t-${s.id}"><summary>${s.name}</summary>
+          <div class="wait">Waiting for this agent&hellip;</div></details>`).join("")}</div>
       </section>`);
   });
   document.querySelectorAll(".tab").forEach(t => t.onclick = () => showTab(t.dataset.k));
@@ -99,12 +106,16 @@ function onEvent({ id, status, out, error }) {
     if (start) return busy("CEO", "planning");
     setStatus("CEO", "done", "Tasks assigned"); setLine("CEO", "ok");
     showTasks(out);
+    Object.keys(DEPARTMENTS).forEach(k => { $("n-" + k).classList.remove("wait"); lineState[k] = "on"; });
+    drawLines();
   } else if (id === "REPORT") {
     if (start) return busy("CEO", "writing report");
     setStatus("CEO", "done", "Report sent"); setLine("OWNER", "back");
     setTimeout(() => setLine("OWNER", "ok"), 1500);
     $("final").innerHTML = `<div class="card final"><h3>CEO &rarr; Owner: final report</h3><div class="tiles">${reportHtml(out)}</div></div>`;
-    $("final").scrollIntoView({ behavior: "smooth", block: "center" });
+    document.querySelector("main").classList.add("finished");   // report moves above the chart
+    drawLines();
+    $("final").scrollIntoView({ behavior: "smooth", block: "start" });
   } else if (id in DEPARTMENTS) {
     if (start) { busy(id, "working"); return setLine(id, "on"); }
     $("c-" + id).querySelector(".ans").innerHTML = bullets(out);
@@ -113,17 +124,19 @@ function onEvent({ id, status, out, error }) {
     setTimeout(() => setLine(id, "ok"), 1200);
   } else {                                      // a specialist
     if (start) { busy(id, "working"); return setLine(id, "on"); }
-    $("t-" + id).innerHTML = `<h4>${SPECIALISTS.find(s => s.id === id).name}</h4>${bullets(out)}`;
+    $("t-" + id).querySelector(".wait").outerHTML = bullets(out);
     setStatus(id, "done", "Done"); setLine(id, "ok");
   }
 }
 
 async function run() {
   const objective = $("obj").value.trim();
-  if (!objective) return;
+  if (!objective) return $("obj").focus();      // nothing typed yet: put the cursor in the box
   $("go").disabled = true;
+  document.querySelector("main").classList.remove("finished");
   $("err").textContent = ""; $("grid").innerHTML = ""; $("final").innerHTML = ""; $("tabs").innerHTML = "";
   ["OWNER", "CEO", ...Object.keys(DEPARTMENTS), ...SPECIALISTS.map(s => s.id)].forEach(k => { setStatus(k, "", "&nbsp;"); lineState[k] = ""; });
+  hideTeam();
   setStatus("OWNER", "done", "Goal sent"); setLine("CEO", "on");
 
   try {
@@ -135,6 +148,13 @@ async function run() {
   $("go").disabled = false;
 }
 
+// the Owner box shows what is typed in the goal box
+function showGoal() {
+  const goal = $("obj").value.trim();
+  $("goal").textContent = !goal ? "Your goal shows here" : goal.length > 60 ? goal.slice(0, 60) + "\u2026" : goal;
+  drawLines();                                    // the box may have grown
+}
+
 // ---------- start ----------
 async function init() {
   ({ departments: DEPARTMENTS, specialists: SPECIALISTS } = await (await fetch("/api/config")).json());
@@ -144,12 +164,14 @@ async function init() {
       ${team(k).map(s => `<div class="node spec" id="n-${s.id}"><b>${s.name}</b><span class="st">&nbsp;</span></div>`).join("")}</div>`);
   ["Open an online bakery", "Make an e-commerce app", "Launch a fitness tracker"].forEach(s => {
     const c = document.createElement("span");
-    c.textContent = s; c.onclick = () => { $("obj").value = s; };
+    c.textContent = s; c.onclick = () => { $("obj").value = s; showGoal(); };
     $("chips").append(c);
   });
   $("go").onclick = run;
+  $("obj").oninput = showGoal;
   $("obj").onkeydown = e => { if (e.key === "Enter") run(); };
   addEventListener("resize", drawLines);
+  hideTeam();
   drawLines();
 }
 init();
