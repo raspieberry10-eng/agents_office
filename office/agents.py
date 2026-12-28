@@ -10,7 +10,7 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.rate_limiters import InMemoryRateLimiter
 from langchain_core.runnables import RunnableLambda
 from langchain_openai import ChatOpenAI
-from openai import RateLimitError
+from openai import APIStatusError
 
 from . import config
 
@@ -38,7 +38,9 @@ def with_switching(models):
                     continue
                 try:
                     return model.invoke(prompt)
-                except RateLimitError as e:
+                except APIStatusError as e:
+                    if e.status_code not in (413, 429):  # 413: too large for this model's limit
+                        raise
                     daily = "per day" in str(e)
                     resting[name] = time.time() + (600 if daily else 30)
                     error = e

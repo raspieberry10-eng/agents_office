@@ -66,7 +66,7 @@ It is a draft and should be checked by a person before use.
 ## 5. Technology
 
 - **Python** and **LangChain** for the agents and workflow
-- **Groq** free AI models: `gpt-oss-120b`, `gpt-oss-20b`, `qwen3.8-27b`
+- **Groq** free AI models: `gpt-oss-120b`, `gpt-oss-20b`, `qwen3.8-27b`, `gpt-oss-safeguard-20b`
 - **SQLite** database
 - **HTML, CSS, JavaScript** dashboard
 - **Vercel** hosting: https://agentsoffice-three.vercel.app (history is temporary there)
