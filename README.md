@@ -26,6 +26,10 @@ office/
 examples/demo.py        the original 12-line terminal demo
 ```
 
+## Login
+
+Set `OFFICE_PASSWORD` to require a sign-in (user name `owner`, or set `OFFICE_USER`). Without it the app is open.
+
 ## Flow
 
 The office is one LangChain chain in `office/workflow.py`:
@@ -40,4 +44,4 @@ CEO plans -> five departments in parallel (specialists, then the head reviews an
 
 ## Not built yet
 
-Owner sign-in, permanent hosted database, emergency stop, tools that act outside the app.
+A permanent hosted database, emergency stop, tools that act outside the app.

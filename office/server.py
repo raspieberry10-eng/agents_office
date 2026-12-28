@@ -1,10 +1,11 @@
 """Tiny web server: serves the dashboard (office/static) and a small JSON API."""
 import json
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock
 
-from . import config, db, tools, workflow
+from . import auth, config, db, tools, workflow
 
 STATIC = Path(__file__).parent / "static"
 FILES = {  # only these files can be requested
@@ -61,10 +62,44 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _redirect(self, to):
+        self.send_response(303)
+        self.send_header("Location", to)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def _session(self, value, age):
+        """Answer {"ok": true} and set (or clear) the login cookie."""
+        data = b'{"ok": true}'
+        secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Set-Cookie", f"{auth.COOKIE}={value}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}{secure}")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _login(self):
+        try:
+            body = self._body()
+            ok = auth.enabled() and auth.check(body.get("user", ""), body.get("password", ""))
+        except Exception:
+            ok = False
+        if ok:
+            return self._session(auth.new_session(), auth.LASTS)
+        time.sleep(1)  # slows down password guessing
+        self._send('{"error": "wrong login"}', "application/json", 401)
+
     def do_GET(self):
+        if self.path == "/login":
+            return self._send((STATIC / "login.html").read_bytes(), "text/html")
+        if self.path != "/static/style.css" and not auth.valid(self.headers.get("Cookie")):
+            if self.path == "/":
+                return self._redirect("/login")
+            return self._send('{"error": "please sign in"}', "application/json", 401)
         if self.path == "/api/config":
             team = [{"id": k, "name": n, "head": h} for k, (n, h, _) in config.SPECIALISTS.items()]
-            return self._send(json.dumps({"departments": config.DEPARTMENTS, "specialists": team}), "application/json")
+            return self._send(json.dumps({"login": auth.enabled(), "departments": config.DEPARTMENTS, "specialists": team}), "application/json")
         if self.path == "/api/history":
             return self._send(json.dumps(db.history()), "application/json")
         if self.path in FILES:
@@ -76,6 +111,12 @@ class Handler(BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
 
     def do_POST(self):
+        if self.path == "/api/login":
+            return self._login()
+        if not auth.valid(self.headers.get("Cookie")):
+            return self._send('{"error": "please sign in"}', "application/json", 401)
+        if self.path == "/api/logout":
+            return self._session("", 0)
         if self.path == "/api/run":
             return self._run()
         if self.path == "/api/approve":

@@ -68,6 +68,7 @@ function reportHtml(text) {
 // ---------- one run: the server's LangChain chain does the work, we show its events ----------
 async function readEvents(objective, onEvent) {
   const res = await fetch("/api/run", { method: "POST", body: JSON.stringify({ objective }) });
+  if (res.status === 401) return location.replace("/login");
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
   for (;;) {
@@ -232,7 +233,10 @@ function showGoal() {
 
 // ---------- start ----------
 async function init() {
-  ({ departments: DEPARTMENTS, specialists: SPECIALISTS } = await (await fetch("/api/config")).json());
+  const config = await (await fetch("/api/config")).json();
+  DEPARTMENTS = config.departments; SPECIALISTS = config.specialists;
+  $("outBtn").hidden = !config.login;
+  $("outBtn").onclick = async () => { await fetch("/api/logout", { method: "POST" }); location.replace("/login"); };
   for (const [k, v] of Object.entries(DEPARTMENTS))
     $("heads").insertAdjacentHTML("beforeend",
       `<div class="col"><div class="node" id="n-${k}"><div class="av">${k}</div><b>${k}</b><small>${v}</small><span class="st">&nbsp;</span></div>

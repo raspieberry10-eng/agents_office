@@ -81,7 +81,7 @@ It is a draft and should be checked by a person before use.
 
 ## 7. Still to build
 
-- Owner sign-in and security
+- Stronger security (there is a simple Owner login, switched on by a password)
 - A permanent hosted database
 - Emergency stop
 - Tools that act outside the app
