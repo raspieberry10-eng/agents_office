@@ -1,0 +1,57 @@
+"""Settings: who works in the office and which model they use."""
+import os
+
+MODEL = os.getenv("OFFICE_MODEL", "openai/gpt-oss-20b")
+BASE_URL = os.getenv("OFFICE_BASE_URL", "https://api.groq.com/openai/v1")  # any OpenAI-compatible API
+API_KEY_ENV = "GROQ_API_KEY"
+
+HOST, PORT = "127.0.0.1", 8000
+
+# Groq's free tier allows 8000 tokens a minute, so agents take turns. Raise this on a paid plan.
+REQUESTS_PER_MINUTE = float(os.getenv("OFFICE_REQUESTS_PER_MINUTE", "8"))
+
+# The five department heads: short name -> full role description used in prompts.
+HEADS = {
+    "COO": "Chief Operating Officer (operations, delivery plan)",
+    "CFO": "Chief Financial Officer (budget, finance)",
+    "CSO": "Chief Strategy Officer (market, competitors, growth - NOT security)",
+    "CTO": "Chief Technology Officer (architecture, build, QA, security)",
+    "CMO": "Chief Marketing Officer (brand, content, launch)",
+}
+# Short label shown in the dashboard under each head.
+DEPARTMENTS = {"COO": "Operations", "CFO": "Finance", "CSO": "Strategy", "CTO": "Technology", "CMO": "Marketing"}
+
+# The 27 specialists: id -> (name, head, job). Those under the same head work in the order listed,
+# and each one sees the notes of the ones before (Architect -> Developer -> QA).
+SPECIALISTS = {
+    "OFFICE": ("Office Manager", "COO", "office processes and records"),
+    "PM": ("Project Manager", "COO", "milestones, dependencies and timeline"),
+    "TASKS": ("Task Coordinator", "COO", "task owners, deadlines and status"),
+    "ASSIST": ("Executive Assistant", "COO", "meetings and documentation"),
+    "AUTO": ("Workflow Automation Agent", "COO", "repeatable work that can be automated"),
+    "BOOK": ("Bookkeeper", "CFO", "transactions, invoices and record keeping"),
+    "FIN": ("Financial Analyst", "CFO", "financial performance and trends"),
+    "AP": ("Accounts Payable Agent", "CFO", "supplier invoices and due dates"),
+    "AR": ("Accounts Receivable Agent", "CFO", "customer invoices and collections"),
+    "BUDGET": ("Budget Analyst", "CFO", "budget and spending against it"),
+    "RESEARCH": ("Market Research Agent", "CSO", "markets, customer needs and trends"),
+    "BA": ("Business Analyst", "CSO", "business requirements and opportunities"),
+    "COMP": ("Competitor Analysis Agent", "CSO", "competitor positioning and products"),
+    "STRAT": ("Strategic Planning Agent", "CSO", "turning research into a strategic plan"),
+    "BI": ("Business Intelligence Agent", "CSO", "useful indicators to track"),
+    "ARCH": ("Software Architect", "CTO", "application architecture and standards"),
+    "DEV": ("Developer Agent", "CTO", "what to code first, following the architect's design"),
+    "QA": ("QA Testing Agent", "CTO", "how to test what will be built"),
+    "DEVOPS": ("DevOps Agent", "CTO", "build, deployment and monitoring"),
+    "DB": ("Database Agent", "CTO", "database design and performance"),
+    "SEC": ("Security Engineer Agent", "CTO", "security risks and fixes"),
+    "WRITER": ("Content Writer Agent", "CMO", "marketing copy and content"),
+    "SEO": ("SEO Specialist Agent", "CMO", "search visibility"),
+    "SOCIAL": ("Social Media Agent", "CMO", "social posts for each channel"),
+    "MKTR": ("Marketing Research Agent", "CMO", "audiences, feedback and campaign insights"),
+    "ADS": ("Advertising Agent", "CMO", "advertising campaigns"),
+    "BRAND": ("Brand Manager Agent", "CMO", "brand positioning and guidelines"),
+}
+
+# Added to every agent so they do not make up facts.
+RULES = " Never invent figures or facts; write 'needs input' instead."
