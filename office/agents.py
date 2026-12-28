@@ -1,13 +1,54 @@
 """Agent factory: an agent = role prompt | model | text parser (LangChain)."""
 import os
+import re
+import time
 from functools import lru_cache
 
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.rate_limiters import InMemoryRateLimiter
+from langchain_core.runnables import RunnableLambda
 from langchain_openai import ChatOpenAI
+from openai import RateLimitError
 
 from . import config
+
+
+def make_model(name, key):
+    # each model has its own Groq limit, so each one gets its own pace
+    limiter = InMemoryRateLimiter(requests_per_second=config.REQUESTS_PER_MINUTE / 60, max_bucket_size=2)
+    extra = {}
+    if "gpt-oss" in name:
+        extra = {"reasoning_effort": "low"}  # fewer tokens per answer
+    elif "qwen" in name:
+        extra = {"max_tokens": 500, "reasoning_effort": "none"}  # free plan: under 1000 output tokens a minute
+    return ChatOpenAI(model=name, base_url=config.BASE_URL, api_key=key, rate_limiter=limiter,
+                      max_retries=1, **extra)
+
+
+def with_switching(models):
+    """One model for the agents: when a model reaches its limit, carry on with the next one."""
+    resting = {}  # model name -> time when it may be tried again
+
+    def call(prompt):
+        for _ in range(4):
+            for name, model in models:
+                if resting.get(name, 0) > time.time():
+                    continue
+                try:
+                    return model.invoke(prompt)
+                except RateLimitError as e:
+                    daily = "per day" in str(e)
+                    resting[name] = time.time() + (600 if daily else 30)
+                    error = e
+                    print(f"{name}: {'daily' if daily else 'per-minute'} limit, switching model", flush=True)
+            wait = min(resting.values()) - time.time()
+            if wait > 60:  # every model is out for the day
+                break
+            time.sleep(max(wait, 0) + 1)
+        raise RuntimeError("429: every model is at its limit" + (" per day" if min(resting.values()) - time.time() > 60 else ""))
+
+    return RunnableLambda(call)
 
 
 @lru_cache(maxsize=1)
@@ -15,14 +56,16 @@ def get_llm():
     key = os.environ.get(config.API_KEY_ENV)
     if not key:
         raise RuntimeError(f"Set the {config.API_KEY_ENV} environment variable first.")
-    limiter = InMemoryRateLimiter(requests_per_second=config.REQUESTS_PER_MINUTE / 60, max_bucket_size=2)
-    extra = {"reasoning_effort": "low"} if "gpt-oss" in config.MODEL else {}  # fewer tokens per answer
-    return ChatOpenAI(model=config.MODEL, base_url=config.BASE_URL, api_key=key, rate_limiter=limiter,
-                      max_retries=8, **extra)  # retries rate limits
+    return with_switching([(name, make_model(name, key)) for name in config.MODELS])
+
+
+def remove_thinking(text):
+    """Some models write their reasoning inside <think> tags; keep only the answer."""
+    return re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
 
 
 def make_agent(role, style="Answer in 2 short bullets."):
     """Return a runnable: .invoke({"task": "..."}) -> text answer."""
     prompt = ChatPromptTemplate.from_messages(
         [("system", f"You are the {role}. {style}{config.RULES}"), ("human", "{task}")])
-    return prompt | get_llm() | StrOutputParser()
+    return prompt | get_llm() | StrOutputParser() | remove_thinking

@@ -1,7 +1,9 @@
 """Settings: who works in the office and which model they use."""
 import os
 
-MODEL = os.getenv("OFFICE_MODEL", "openai/gpt-oss-20b")
+MODEL = os.getenv("OFFICE_MODEL", "openai/gpt-oss-120b")
+# Tried in this order: when one reaches its limit, the next one takes over.
+MODELS = list(dict.fromkeys([MODEL, "openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"]))
 BASE_URL = os.getenv("OFFICE_BASE_URL", "https://api.groq.com/openai/v1")  # any OpenAI-compatible API
 API_KEY_ENV = "GROQ_API_KEY"
 
