@@ -51,6 +51,12 @@ def set_task(run_id, agent, status, result=None, note=None):
     log(run_id, agent, "task " + status, note or "")
 
 
+def clear_history():
+    """Delete the past runs and the activity log. Websites and their orders are kept."""
+    for table in ("runs", "tasks", "messages", "approvals", "audit"):
+        query(f"DELETE FROM {table}")
+
+
 def history():
     return {"runs": query("SELECT r.id, r.created, r.goal, r.status, r.report, "
                           "(SELECT COUNT(*) FROM tasks t WHERE t.run_id=r.id AND t.status='COMPLETED') AS done, "

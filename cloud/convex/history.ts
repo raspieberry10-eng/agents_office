@@ -34,3 +34,12 @@ export const list = query({
     };
   },
 });
+
+export const clear = mutation({
+  args: { secret: v.string() },
+  handler: async (ctx, args) => {
+    check(args.secret);
+    for (const row of await ctx.db.query("runs").collect()) await ctx.db.delete(row._id);
+    for (const row of await ctx.db.query("activity").collect()) await ctx.db.delete(row._id);
+  },
+});

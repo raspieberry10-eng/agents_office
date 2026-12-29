@@ -124,6 +124,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._send('{"error": "please sign in"}', "application/json", 401)
         if self.path == "/api/logout":
             return self._session("", 0)
+        if self.path == "/api/history/clear":
+            try:
+                cloud.clear_history()
+            except Exception as e:
+                errors.record("clear history", e)
+                return self._send(json.dumps({"error": str(e)[:200]}), "application/json", 500)
+            return self._send('{"ok": true}', "application/json")
         if self.path == "/api/run":
             return self._run()
         if self.path == "/api/approve":

@@ -202,6 +202,7 @@ async function toggleHistory() {
     ${Array.isArray(sites) && sites.length ? `<h4>Websites</h4>${sites.map(s => `<div class="run site-row"><b>${esc(s.goal)}</b>
         <a href="${esc(s.link)}" target="_blank" rel="noopener">Open</a>
         <button data-site="${esc(s.slug)}">Orders</button><ul></ul></div>`).join("")}` : ""}
+    ${runs.length || activity.length ? '<button id="histClear" class="clear">Clear history</button>' : ""}
     <h4>Past runs</h4>${runs.map(r => `<details class="run"><summary><b>${esc(r.goal)}</b>
         <span class="pill ${r.status === "FAILED" ? "bad" : ""}">${nice(r.status)}</span>
         <small>Run ${r.id} &middot; ${r.done} of ${r.total} tasks &middot; ${new Date(r.created).toLocaleString()}</small></summary>
@@ -211,6 +212,13 @@ async function toggleHistory() {
       || '<li class="muted">Nothing yet.</li>'}</ol>`;
   box.hidden = false;
   $("histClose").onclick = toggleHistory;
+  if ($("histClear")) $("histClear").onclick = async () => {
+    if (!confirm("Delete all past runs and activity? Websites and their orders are kept.")) return;
+    const reply = await fetch("/api/history/clear", { method: "POST" });
+    if (!reply.ok) return alert("History could not be cleared. Please try again.");
+    box.hidden = true;
+    toggleHistory();   // open it again, now empty
+  };
   box.querySelectorAll("[data-site]").forEach(b => b.onclick = async () => {
     const rows = await (await fetch("/api/orders?site=" + encodeURIComponent(b.dataset.site))).json();
     const list = b.parentElement.querySelector("ul");

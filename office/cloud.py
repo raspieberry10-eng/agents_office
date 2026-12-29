@@ -57,6 +57,13 @@ def save(run_id, actor=None):
         print(f"history not copied to Convex: {e}", flush=True)
 
 
+def clear_history():
+    """Delete the history in both places. A Convex error is raised, so the Owner is not told it worked."""
+    if enabled():
+        _call("mutation", "history:clear", {})
+    db.clear_history()
+
+
 def history():
     """The history from Convex, or from SQLite when Convex is not set up or cannot be reached."""
     if enabled():
