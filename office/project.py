@@ -87,29 +87,50 @@ def make_file(developer, reviewer, name, task, read, check, say=quiet, fallback=
 
 # The ready-made design. Used as it is when time is short, and if the agent cannot write one.
 DESIGN_CSS = """*{box-sizing:border-box}
-body{margin:0;font-family:system-ui,"Segoe UI",sans-serif;background:#faf7f2;color:#26221d;line-height:1.65}
-header{background:#1f2a37;color:#fff;padding:18px max(20px,calc(50% - 480px));display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
-header h1{margin:0;font-size:1.35rem}
-nav a{color:#e8edf3;text-decoration:none;margin-right:18px;font-weight:600}
-nav a:hover{color:#ffb454}
-main{max-width:1000px;margin:0 auto;padding:28px 20px}
-h1,h2,h3{line-height:1.25}
-a{color:#b45309}
-.hero{background:linear-gradient(135deg,#b45309,#7c2d12);color:#fff;border-radius:18px;padding:56px 32px;text-align:center}
-.hero h2{font-size:2.2rem;margin:0 0 10px}
-.button,button{display:inline-block;background:#d97706;color:#fff;border:0;border-radius:10px;padding:12px 24px;font:inherit;font-weight:700;text-decoration:none;cursor:pointer}
-.button:hover,button:hover{background:#b45309}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:18px;margin:26px 0}
-.card{background:#fff;border:1px solid #eadfce;border-radius:14px;padding:22px;box-shadow:0 8px 24px rgba(60,40,10,.07)}
-table{width:100%;border-collapse:collapse;background:#fff;border-radius:12px;overflow:hidden}
-th,td{padding:12px 14px;border-bottom:1px solid #eadfce;text-align:left}
-th{background:#f3e9da}
-form{background:#fff;border:1px solid #eadfce;border-radius:14px;padding:24px;max-width:560px;margin:20px auto}
-label{display:block;font-weight:600;margin-top:10px}
-input,select,textarea{display:block;width:100%;font:inherit;padding:11px 12px;margin:6px 0 12px;border:1px solid #d8c9b3;border-radius:10px}
-footer{text-align:center;padding:26px;color:#7a6f61;border-top:1px solid #eadfce}
+html{scroll-behavior:smooth}
+body{margin:0;font-family:"Segoe UI",system-ui,sans-serif;background:#f6f8f5;color:#1f2a24;line-height:1.7}
+header{position:sticky;top:0;z-index:5;background:rgba(255,255,255,.95);box-shadow:0 2px 16px rgba(16,60,40,.09);padding:14px max(20px,calc(50% - 540px));display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+header h1{margin:0;font-size:1.45rem;font-weight:800;color:#136f4a}
+nav{display:flex;flex-wrap:wrap;gap:6px}
+nav a{color:#2c3b33;text-decoration:none;font-weight:600;padding:7px 16px;border-radius:999px;transition:.2s}
+nav a:hover{background:#136f4a;color:#fff}
+main{max-width:1120px;margin:0 auto;padding:30px 20px 50px}
+h1,h2,h3{line-height:1.25;margin-top:0}
+main h2{font-size:1.9rem;margin:44px 0 14px;text-align:center}
+main h2::after{content:"";display:block;width:56px;height:4px;border-radius:4px;background:#f59e0b;margin:10px auto 0}
+a{color:#136f4a}
+.hero{background:radial-gradient(circle at 85% 15%,rgba(255,255,255,.18),transparent 40%),linear-gradient(135deg,#0f5c3d,#1a9563);color:#fff;border-radius:26px;padding:76px 28px;text-align:center;box-shadow:0 22px 50px rgba(15,92,61,.28)}
+.hero h1,.hero h2{font-size:clamp(2rem,5vw,3.2rem);margin:0 0 14px}
+.hero h2::after{display:none}
+.hero p{font-size:1.15rem;max-width:620px;margin:0 auto 24px;opacity:.95}
+.hero a:not(.button){color:#fff}
+.button,button{display:inline-block;background:#f59e0b;color:#1f1500;border:0;border-radius:999px;padding:13px 30px;font:inherit;font-weight:700;text-decoration:none;cursor:pointer;box-shadow:0 8px 18px rgba(245,158,11,.32);transition:.2s}
+.button:hover,button:hover{transform:translateY(-2px);background:#fbb02d}
+main>p,main>section>p{text-align:center;max-width:720px;margin-left:auto;margin-right:auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:22px;margin:26px 0}
+.card,main>section:not(.hero):not(.grid)>article{background:#fff;border:1px solid #e3ebe5;border-radius:20px;padding:28px 24px;box-shadow:0 10px 28px rgba(16,60,40,.07);text-align:center;transition:.2s}
+.card:hover{transform:translateY(-5px);box-shadow:0 18px 38px rgba(16,60,40,.14)}
+.card>:first-child{font-size:1.25rem}
+.icon{font-size:2.6rem;line-height:1;margin-bottom:10px}
+ul,ol{max-width:720px;margin:16px auto;padding:0;list-style:none}
+main li{background:#fff;border:1px solid #e3ebe5;border-left:5px solid #1a9563;border-radius:12px;padding:12px 18px;margin:10px 0}
+.card ul li{border:0;border-top:1px solid #eef2ef;border-radius:0;padding:8px 0;margin:0}
+table{width:100%;border-collapse:collapse;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 10px 28px rgba(16,60,40,.07)}
+th,td{padding:14px 18px;border-bottom:1px solid #e9efeb;text-align:left}
+th{background:#136f4a;color:#fff}
+form{background:#fff;border:1px solid #e3ebe5;border-radius:22px;padding:32px;max-width:580px;margin:26px auto;box-shadow:0 16px 40px rgba(16,60,40,.1)}
+label{display:block;font-weight:600;margin-top:8px}
+input,select,textarea{display:block;width:100%;font:inherit;padding:13px 14px;margin:6px 0 14px;border:1px solid #cfdcd3;border-radius:12px;background:#fbfdfb}
+input:focus,select:focus,textarea:focus{outline:3px solid rgba(26,149,99,.25);border-color:#1a9563}
+input[type=checkbox],input[type=radio]{display:inline-block;width:auto;margin-right:8px}
+form button{width:100%}
+footer{text-align:center;padding:34px 20px;background:#10261c;color:#b9cbc0}
+footer a{color:#fff}
 """
-CLASSES = "header with h1 and nav, main, .hero, .grid with .card, table, form, .button, footer"
+CLASSES = ('<header><h1>name</h1><nav>links</nav></header>, then <main> starting with <section class="hero"><h2>..</h2>'
+           '<p>..</p><a class="button" href="contact.html">..</a></section>, then <h2> headings each followed by '
+           '<div class="grid"> of 3 or more <div class="card"><div class="icon">one emoji</div><h3>..</h3><p>..</p></div>, '
+           'and a <footer>. Also styled: table, form')
 
 
 def plain_page(name, goal):
