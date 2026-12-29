@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock
 
-from . import auth, cloud, config, db, tools, workflow
+from . import auth, cloud, config, db, site, tools, workflow
 
 STATIC = Path(__file__).parent / "static"
 FILES = {  # only these files can be requested
@@ -103,6 +103,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(json.dumps({"login": auth.enabled(), "departments": config.DEPARTMENTS, "specialists": team}), "application/json")
         if self.path == "/api/history":
             return self._send(json.dumps(cloud.history()), "application/json")
+        if self.path == "/api/sites" or self.path.startswith("/api/orders?site="):
+            try:
+                data = site.sites() if self.path == "/api/sites" else site.submissions(self.path.split("=", 1)[1][:60])
+            except Exception as e:
+                data = {"error": str(e)[:200]}
+            return self._send(json.dumps(data), "application/json")
         if self.path in FILES:
             name, ctype = FILES[self.path]
             return self._send((STATIC / name).read_bytes(), ctype)

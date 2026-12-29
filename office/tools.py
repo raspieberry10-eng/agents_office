@@ -1,13 +1,14 @@
 """The tools that produce real files. They run only after the Owner approves.
 
 Four agents each write one section of a single Markdown file, and each may write only its own section.
-The Developer agent can also write a one-page website, saved as sites/run-<id>/index.html.
-Nothing here runs code, sends messages or spends money.
+The Developer agent can also write a one-page website, saved as sites/run-<id>/index.html. When Convex is
+set up, the approved page is also published online and its forms are saved in the database (see site.py).
 """
 import os
 import re
 from pathlib import Path
 
+from . import cloud, site
 from .agents import make_agent
 from .config import SPECIALISTS
 
@@ -40,7 +41,7 @@ def check_permission(agent_id, section):
 def proposals():
     writers = ", ".join(SPECIALISTS[aid][0] for aid, _, _ in SECTIONS.values())
     return [{"tool": TOOL, "title": "Project plan, budget, web page and launch post", "file": FILE, "agent": writers},
-            {"tool": WEBSITE, "title": "Build the website (front end only)", "file": "index.html",
+            {"tool": WEBSITE, "title": "Build the website and publish it online (public link)", "file": "index.html",
              "agent": SPECIALISTS["DEV"][0]}]
 
 
@@ -67,18 +68,33 @@ def build_website(goal, report, run_id):
     developer = make_agent(name, (
         "Write a complete, good looking, mobile friendly one-page website for the goal. Put all CSS and "
         "JavaScript inside the file and use no external links or images. Include a header, a section about "
-        "what is offered and a contact or order form. Reply with the HTML file only, from <!DOCTYPE html> "
-        "to </html>."), coding=True)
-    for _ in range(2):  # one more try if the page came back cut off
-        page = extract_page(developer.invoke({"task": f"Goal: {goal}\nCompany report:\n{report}"}))
-        if page:
-            break
-    else:
-        raise RuntimeError("the Developer agent did not return a complete page, please approve again")
+        "what is offered and one order or contact <form> with named fields and a submit button. Do not write "
+        "code that sends the form: that is added for you. Never ask for passwords or card details. Reply with "
+        "the HTML file only, from <!DOCTYPE html> to </html>."), coding=True)
+    task = f"Goal: {goal}\nCompany report:\n{report}"
+    page, found = None, ["the page was cut off or missing"]
+    for _ in range(3):  # write, check, and send it back with what failed
+        answer = extract_page(developer.invoke({"task": task}))
+        if answer:
+            page, found = answer, site.problems(answer)
+            if not found:
+                break
+        task = (f"Goal: {goal}\nCompany report:\n{report}\nYour last page failed these checks, fix them: "
+                f"{'; '.join(found)}")
+    if found:
+        raise RuntimeError("the website failed its checks (" + "; ".join(found) + "), please approve again")
     folder = SITES / f"run-{int(run_id)}"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "index.html").write_text(page, encoding="utf-8")
-    return {"file": "index.html", "content": page, "folder": str(folder)}
+    out = {"file": "index.html", "content": page, "folder": str(folder),
+           "checks": ["complete page with an order form", "no external files"]}
+    if cloud.enabled():
+        try:
+            out["link"], out["site"], live = site.publish(goal, page, run_id)
+            out["checks"] += live
+        except Exception as e:  # the file is still there to download
+            out["publish_error"] = str(e)[:200]
+    return out
 
 
 def run_tool(tool, goal, report, run_id=0):

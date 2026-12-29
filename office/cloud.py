@@ -61,7 +61,11 @@ def history():
     """The history from Convex, or from SQLite when Convex is not set up or cannot be reached."""
     if enabled():
         try:
-            return _call("query", "history:list", {})
+            found = _call("query", "history:list", {})
+            for run in found["runs"]:
+                run["id"] = run["key"].rsplit("#", 1)[-1]
+                run["done"], run["total"] = int(run["done"]), int(run["total"])
+            return found
         except Exception as e:
             print(f"history not read from Convex: {e}", flush=True)
     return db.history()

@@ -141,6 +141,9 @@ async function decide(el, decision) {
     if (res.status === "REJECTED") { out.textContent = "Rejected. Nothing was created."; return; }
     const url = URL.createObjectURL(new Blob([res.content], { type: "text/plain" }));
     out.innerHTML = `<a href="${url}" download="${res.file}">Download ${res.file}</a>
+      ${res.link ? `<p><a href="${esc(res.link)}" target="_blank" rel="noopener">Open your live website</a></p>` : ""}
+      ${res.publish_error ? `<p class="muted">Not published: ${esc(res.publish_error)}</p>` : ""}
+      ${res.checks ? `<p class="muted">Checked: ${res.checks.map(esc).join(" &middot; ")}</p>` : ""}
       ${res.folder ? `<p class="muted">Saved in ${esc(res.folder)}</p>
         <iframe class="site" sandbox="allow-scripts" title="Website preview"></iframe>` : ""}
       <details><summary>${res.folder ? "Code" : "Preview"}</summary><pre>${esc(res.content)}</pre></details>`;
@@ -159,7 +162,11 @@ async function toggleHistory() {
   const box = $("history");
   if (!box.hidden) return box.hidden = true;
   const { runs, activity } = await (await fetch("/api/history")).json();
+  const sites = await (await fetch("/api/sites")).json();
   box.innerHTML = `<div class="hhead"><h3>History</h3><button id="histClose" aria-label="Close">&times;</button></div>
+    ${Array.isArray(sites) && sites.length ? `<h4>Websites</h4>${sites.map(s => `<div class="run site-row"><b>${esc(s.goal)}</b>
+        <a href="${esc(s.link)}" target="_blank" rel="noopener">Open</a>
+        <button data-site="${esc(s.slug)}">Orders</button><ul></ul></div>`).join("")}` : ""}
     <h4>Past runs</h4>${runs.map(r => `<details class="run"><summary><b>${esc(r.goal)}</b>
         <span class="pill ${r.status === "FAILED" ? "bad" : ""}">${nice(r.status)}</span>
         <small>Run ${r.id} &middot; ${r.done} of ${r.total} tasks &middot; ${new Date(r.created).toLocaleString()}</small></summary>
@@ -169,6 +176,12 @@ async function toggleHistory() {
       || '<li class="muted">Nothing yet.</li>'}</ol>`;
   box.hidden = false;
   $("histClose").onclick = toggleHistory;
+  box.querySelectorAll("[data-site]").forEach(b => b.onclick = async () => {
+    const rows = await (await fetch("/api/orders?site=" + encodeURIComponent(b.dataset.site))).json();
+    const list = b.parentElement.querySelector("ul");
+    list.innerHTML = !Array.isArray(rows) ? `<li>${esc(rows.error)}</li>` : rows.map(r => `<li>${new Date(r.created).toLocaleString()}<br>
+      ${Object.entries(r.data).map(([k, v]) => `${esc(k)}: <b>${esc(v)}</b>`).join(", ")}</li>`).join("") || "<li>No orders yet.</li>";
+  });
 }
 
 function onEvent(e) {

@@ -17,4 +17,7 @@ export default defineSchema({
     action: v.string(),
     detail: v.string(),
   }).index("by_created", ["created"]),
+  // websites built by the Developer agent, and what visitors send through their forms
+  sites: defineTable({ slug: v.string(), goal: v.string(), html: v.string() }).index("by_slug", ["slug"]),
+  submissions: defineTable({ slug: v.string(), data: v.string() }).index("by_slug", ["slug"]),
 });

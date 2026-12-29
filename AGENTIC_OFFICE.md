@@ -1,88 +1,87 @@
-# Agentic Office
+# Agentic Office: Project Report
 
-A virtual company of **33 AI agents**. You are the Owner: you give one goal, the agents plan it by department, and you receive one report. Nothing is created without your approval.
+*29 December 2026*
 
-*Status as of 28 December 2026: working prototype.*
+## Summary
 
-## 1. The team
+Agentic Office is a virtual company of **33 AI agents**. The Owner gives one goal, the agents plan it by department, and the Owner receives one report. After the Owner's approval it can create a results file, and build and publish a simple website that collects orders.
 
-**6 executive agents**
+**Stage:** working prototype. It is not yet ready for real users.
 
-| Agent | Role |
+## The team
+
+| Group | Agents |
 |---|---|
-| CEO | Gives tasks to the department heads and writes the final report |
-| COO | Operations and delivery |
-| CFO | Budget and finance |
-| CSO | Strategy, market and competitors |
-| CTO | Technology, testing and security |
-| CMO | Marketing and launch |
+| Executives (6) | CEO, COO, CFO, CSO, CTO, CMO |
+| Operations (5) | Office Manager, Project Manager, Task Coordinator, Executive Assistant, Workflow Automation |
+| Finance (5) | Bookkeeper, Financial Analyst, Accounts Payable, Accounts Receivable, Budget Analyst |
+| Strategy (5) | Market Research, Business Analyst, Competitor Analysis, Strategic Planning, Business Intelligence |
+| Technology (6) | Software Architect, Developer, QA Testing, DevOps, Database, Security Engineer |
+| Marketing (6) | Content Writer, SEO Specialist, Social Media, Marketing Research, Advertising, Brand Manager |
 
-**27 specialist agents**
-
-| Department | Specialists |
-|---|---|
-| Operations (5) | Office Manager, Project Manager, Task Coordinator, Executive Assistant, Workflow Automation Agent |
-| Finance (5) | Bookkeeper, Financial Analyst, Accounts Payable Agent, Accounts Receivable Agent, Budget Analyst |
-| Strategy (5) | Market Research Agent, Business Analyst, Competitor Analysis Agent, Strategic Planning Agent, Business Intelligence Agent |
-| Technology (6) | Software Architect, Developer Agent, QA Testing Agent, DevOps Agent, Database Agent, Security Engineer Agent |
-| Marketing (6) | Content Writer Agent, SEO Specialist Agent, Social Media Agent, Marketing Research Agent, Advertising Agent, Brand Manager Agent |
-
-## 2. How it works
+## How it works
 
 1. The Owner writes a goal.
-2. The CEO gives one task to each of the 5 department heads.
-3. The departments work at the same time. Inside a department, specialists work one by one.
-4. Each head checks the specialists' notes and can send one back to be redone.
-5. Heads can ask other departments a question (up to 3 per run).
-6. The CEO writes the final report and lists what is needed from the Owner.
-7. The Owner approves or rejects actions.
-8. Everything is recorded in the history and activity log.
+2. The CEO gives one task to each of the five department heads.
+3. Departments work at the same time. Specialists in a department work one after another.
+4. Each head reviews the work and can send one piece back.
+5. Heads can ask other departments questions (up to 3 per run).
+6. The CEO writes the final report and lists the information still needed.
+7. The Owner approves or rejects each action.
 
-## 3. Features
+## What it produces
 
-| Feature | What it does |
+| Output | Content |
 |---|---|
-| Task tracking | Each task has a status: pending, assigned, in progress, under review, revision, completed or failed |
-| Manager review | A head can return weak work once |
-| Department messages | Only department heads can message each other |
-| Owner approval | A tool runs only after approval, and only for its assigned agent |
-| History | Past runs and an activity log |
-| Model switching | If one AI model reaches its limit, the next one takes over |
+| CEO report | One point per department, plus what is needed from the Owner |
+| Results file (after approval) | Report, project plan, budget table, starter web page, launch post |
+| Website (after approval) | One-page site with an order form, automatic checks, a public link, and orders saved in a database |
 
-## 4. The file the agents create
+## Features
 
-After one approval, the office creates **one file**, `office-results.md`:
+- Task status tracking and manager review
+- Messages between departments
+- Owner approval before anything is created
+- Login, history and activity log
+- Automatic switching to another AI model when one reaches its limit
 
-| Section | Written by |
+## Technology
+
+| Part | Used |
 |---|---|
-| CEO report | CEO |
-| Project plan | Project Manager |
-| Budget | Budget Analyst |
-| Starter web page (HTML code) | Developer Agent |
-| Launch post | Content Writer Agent |
+| Agents and workflow | Python, LangChain |
+| AI models | Groq (4 free models), OpenRouter (6 free backup models) |
+| Database | SQLite, with Convex for lasting history and website orders |
+| Screen | HTML, CSS, JavaScript |
+| Hosting | Office app on Vercel; built websites on Convex |
 
-It is a draft and should be checked by a person before use.
+## Testing so far
 
-## 5. Technology
+- One full run with all agents completed without errors (about 5 minutes).
+- One website was built and published; a browser test filled its form and the entry was saved.
 
-- **Python** and **LangChain** for the agents and workflow
-- **Groq** free AI models: `gpt-oss-120b`, `gpt-oss-20b`, `qwen3.8-27b`, `gpt-oss-safeguard-20b`
-- **SQLite** database
-- **HTML, CSS, JavaScript** dashboard
-- **Vercel** hosting: https://agentsoffice-three.vercel.app (history is temporary there)
+## Where it runs
 
-## 6. Current limits
+- **Laptop:** the newest version, with all features.
+- **Online:** https://agentsoffice-three.vercel.app has an older version. Website publishing and saved orders are not there yet.
 
-- The free AI plan limits the number of requests each day, and a run takes a few minutes.
-- The agents do not check real market data. Where information is missing they are told to write "needs input".
-- The tools only create files. They do not run code, send messages or spend money.
-- Goals are sent to an outside AI service, so do not enter confidential information.
-- The newest features were tested with a stand-in model and a few real requests. A full real run is still pending.
+## Limits
 
-## 7. Still to build
+- Free AI plans limit how many runs are possible each day.
+- Agents do not research live market data. Missing facts are marked "needs input".
+- Websites are one page with a form, not full applications.
+- The tools do not send emails, take payments or post on social media.
+- One Owner account only.
+- Goals are sent to outside AI services, so confidential information should not be entered.
+- AI output can be wrong and should be checked by a person.
 
-- Stronger security (there is a simple Owner login, switched on by a password)
-- A permanent hosted database
-- Emergency stop
-- Tools that act outside the app
-- FastAPI and LangGraph, as proposed in the original blueprint
+## Next steps
+
+| Step | Needs |
+|---|---|
+| Put the newest version online | Database settings in Vercel |
+| Stronger coding agent that builds full applications | Paid AI budget |
+| Live web research | A search service (free plans exist) |
+| Email and other real tools | Service accounts |
+| Multiple users and permissions | Development time |
+| Reliable daily use | Paid AI plan and a server |

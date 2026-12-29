@@ -1,12 +1,6 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
-
-// These functions are reachable from the internet, so each one checks the office's secret.
-function check(secret: string) {
-  if (!process.env.OFFICE_SECRET || secret !== process.env.OFFICE_SECRET) {
-    throw new Error("not allowed");
-  }
-}
+import { check } from "./check";
 
 const run = v.object({
   key: v.string(),
