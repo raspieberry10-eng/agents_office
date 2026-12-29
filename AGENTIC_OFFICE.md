@@ -63,7 +63,7 @@ Agentic Office is a virtual company of **33 AI agents**. The Owner gives one goa
 ## Where it runs
 
 - **Laptop:** the newest version, with all features.
-- **Online:** https://agentsoffice-three.vercel.app has an older version. Website publishing and saved orders are not there yet.
+- **Online:** https://agentsoffice-three.vercel.app has the latest code. Website publishing, saved orders and lasting history start once the database settings are added in Vercel.
 
 ## Limits
 
@@ -79,7 +79,7 @@ Agentic Office is a virtual company of **33 AI agents**. The Owner gives one goa
 
 | Step | Needs |
 |---|---|
-| Put the newest version online | Database settings in Vercel |
+| Switch on publishing and lasting history online | Database settings in Vercel |
 | Stronger coding agent that builds full applications | Paid AI budget |
 | Live web research | A search service (free plans exist) |
 | Email and other real tools | Service accounts |
