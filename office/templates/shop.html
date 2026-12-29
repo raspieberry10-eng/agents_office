@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shop</title>
+<link rel="stylesheet" href="style.css">
+<style>li button{padding:5px 14px;margin:4px 0 0 8px;box-shadow:none}li select{width:auto;display:inline-block;margin:8px 0 0}</style>
+</head>
+<body>
+<header><h1>Shop</h1><nav><a href="index.html">Home</a><a href="about.html">About</a><a href="services.html">Services</a><a href="contact.html">Contact</a><a href="shop.html">Shop</a></nav></header>
+<main>
+<h2>Products</h2>
+<div id="products" class="grid"><p>Loading...</p></div>
+<h2>Your cart</h2>
+<ul id="cart"></ul>
+<p id="total"></p>
+<form id="order">
+<input name="name" placeholder="Your name" required>
+<input name="phone" placeholder="Phone" required>
+<textarea name="address" placeholder="Delivery address" required></textarea>
+<button type="submit">Place order</button>
+<p id="note"></p>
+</form>
+</main>
+<script>
+var API = API_URL, SLUG = SITE_SLUG, products = [], cart = {};
+function add(parent, tag, text, cls) {
+  var el = parent.appendChild(document.createElement(tag));
+  if (text) el.textContent = text;
+  if (cls) el.className = cls;
+  return el;
+}
+function price(p) { return p.price > 0 ? "Rs " + p.price : "Price on request"; }
+function chosen() { return products.filter(function (p) { return cart[p.id] > 0; }); }
+function sum() { return chosen().reduce(function (t, p) { return t + p.price * cart[p.id]; }, 0); }
+function change(id, by) { cart[id] = Math.max(0, Math.min(99, (cart[id] || 0) + by)); showCart(); }
+function showCart() {
+  var list = document.getElementById("cart");
+  list.textContent = "";
+  chosen().forEach(function (p) {
+    var row = add(list, "li", cart[p.id] + " x " + p.name + " (" + price(p) + ") ");
+    add(row, "button", "+").onclick = function () { change(p.id, 1); };
+    add(row, "button", "-").onclick = function () { change(p.id, -1); };
+  });
+  if (!chosen().length) add(list, "li", "Your cart is empty.");
+  document.getElementById("total").textContent = sum() ? "Total: Rs " + sum() : "";
+}
+async function load() {
+  var box = document.getElementById("products");
+  try {
+    var reply = await fetch(API + "/products/" + SLUG);
+    if (!reply.ok) throw new Error(reply.status);
+    products = await reply.json();
+    box.textContent = "";
+    products.forEach(function (p) {
+      var card = add(box, "div", "", "card");
+      add(card, "h3", p.name);
+      add(card, "p", p.description);
+      add(card, "p", price(p));
+      add(card, "button", "Add to cart").onclick = function () { change(p.id, 1); };
+    });
+    if (!products.length) add(box, "p", "No products yet.");
+  } catch (error) {
+    box.textContent = "The products could not be loaded. Please try again.";
+  }
+}
+document.getElementById("order").onsubmit = async function (event) {
+  event.preventDefault();
+  var form = event.target, note = document.getElementById("note");
+  if (!chosen().length) { note.textContent = "Add a product to the cart first."; return; }
+  var data = { name: form.elements.name.value.slice(0, 100), phone: form.elements.phone.value.slice(0, 40),
+    address: form.elements.address.value.slice(0, 400),
+    items: chosen().map(function (p) { return cart[p.id] + " x " + p.name; }).join(", ").slice(0, 2000),
+    total: sum() ? "Rs " + sum() : "to be confirmed" };
+  note.textContent = "Sending...";
+  try {
+    var reply = await fetch(API + "/submit/" + SLUG, { method: "POST", body: JSON.stringify(data) });
+    if (!reply.ok) throw new Error(reply.status);
+    note.textContent = "Thank you, your order was received.";
+    form.reset(); cart = {}; showCart();
+  } catch (error) {
+    note.textContent = "Sorry, it could not be sent. Please try again.";
+  }
+};
+showCart();
+load();
+</script>
+</body>
+</html>

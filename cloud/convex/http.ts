@@ -60,4 +60,37 @@ http.route({
   }),
 });
 
+http.route({
+  pathPrefix: "/products/",
+  method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    const list = await ctx.runQuery(internal.sites.products, { slug: last(request) });
+    return Response.json(list, { headers: { "Access-Control-Allow-Origin": "*" } });
+  }),
+});
+
+http.route({
+  pathPrefix: "/manage/",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const open = { "Access-Control-Allow-Origin": "*" };
+    let body: Record<string, unknown>;
+    try {
+      body = JSON.parse(await request.text());
+    } catch {
+      return new Response("Bad request", { status: 400, headers: open });
+    }
+    const text = (name: string) => (typeof body?.[name] === "string" ? (body[name] as string).slice(0, 400) : undefined);
+    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode((text("password") ?? "").slice(0, 100)));
+    const key = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
+    const found = await ctx.runMutation(internal.sites.manage, {
+      slug: last(request), key, action: text("action"), id: text("id"), status: text("status"),
+      name: text("name"), description: text("description"),
+      price: typeof body?.price === "number" ? body.price : undefined,
+    });
+    if (found === null) return new Response("Wrong password", { status: 401, headers: open });
+    return Response.json(found, { headers: open });
+  }),
+});
+
 export default http;

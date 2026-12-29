@@ -20,5 +20,6 @@ export default defineSchema({
   // websites built by the Developer agent, and what visitors send through their forms
   // adminKey is the SHA-256 of the password of a project's admin page
   sites: defineTable({ slug: v.string(), goal: v.string(), html: v.string(), adminKey: v.optional(v.string()) }).index("by_slug", ["slug"]),
-  submissions: defineTable({ slug: v.string(), data: v.string() }).index("by_slug", ["slug"]),
+  submissions: defineTable({ slug: v.string(), data: v.string(), status: v.optional(v.string()) }).index("by_slug", ["slug"]),
+  products: defineTable({ slug: v.string(), name: v.string(), price: v.number(), description: v.string() }).index("by_slug", ["slug"]),
 });

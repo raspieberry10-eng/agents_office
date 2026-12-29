@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Admin panel</title>
+<link rel="stylesheet" href="style.css">
+<style>li button{padding:5px 14px;margin:4px 0 0 8px;box-shadow:none}li select{width:auto;display:inline-block;margin:8px 0 0}</style>
+</head>
+<body>
+<header><h1>Admin panel</h1><nav><a href="shop.html">Shop</a></nav></header>
+<main>
+<form id="login"><input id="password" type="password" placeholder="Admin password" required><button type="submit">Sign in</button></form>
+<p id="note"></p>
+<div id="panel" hidden>
+  <div id="stats" class="grid"></div>
+  <h2>Orders</h2>
+  <input id="search" placeholder="Search orders">
+  <ul id="orders"></ul>
+  <h2>Products</h2>
+  <ul id="products"></ul>
+  <form id="product">
+    <input name="name" placeholder="Product name" required>
+    <input name="price" type="number" min="0" placeholder="Price in Rs (0 = on request)">
+    <textarea name="description" placeholder="Description"></textarea>
+    <button type="submit">Save product</button>
+    <button type="reset">Clear</button>
+  </form>
+</div>
+</main>
+<script>
+var API = API_URL, SLUG = SITE_SLUG, password = "", data = { orders: [], products: [] }, editing;
+var form = document.getElementById("product");
+function add(parent, tag, text) {
+  var el = parent.appendChild(document.createElement(tag));
+  if (text) el.textContent = text;
+  return el;
+}
+async function call(change) {
+  var note = document.getElementById("note");
+  try {
+    var reply = await fetch(API + "/manage/" + SLUG, { method: "POST", body: JSON.stringify(Object.assign({ password: password }, change)) });
+    if (!reply.ok) throw new Error(reply.status === 401 ? "Wrong password." : "That did not work. Please try again.");
+    data = await reply.json();
+    note.textContent = "";
+    document.getElementById("login").hidden = true;
+    document.getElementById("panel").hidden = false;
+    show();
+    return true;
+  } catch (error) {
+    note.textContent = error.message;
+    return false;
+  }
+}
+function show() {
+  var stats = document.getElementById("stats"), orders = document.getElementById("orders"), list = document.getElementById("products");
+  var word = document.getElementById("search").value.toLowerCase();
+  stats.textContent = orders.textContent = list.textContent = "";
+  [["Orders", data.orders.length], ["New", data.orders.filter(function (o) { return o.status === "new"; }).length],
+   ["Products", data.products.length]].forEach(function (s) {
+    var card = add(stats, "div"); card.className = "card"; add(card, "h3", String(s[1])); add(card, "p", s[0]);
+  });
+  data.orders.forEach(function (order) {
+    var fields = JSON.parse(order.data);
+    if (word && (order.status + " " + Object.values(fields).join(" ")).toLowerCase().indexOf(word) < 0) return;
+    var item = add(orders, "li");
+    add(item, "div", new Date(order.created).toLocaleString());
+    Object.keys(fields).forEach(function (k) { add(item, "div", k + ": " + fields[k]); });
+    var pick = add(item, "select");
+    ["new", "sent", "done"].forEach(function (s) { add(pick, "option", s); });
+    pick.value = order.status;
+    pick.onchange = function () { call({ action: "status", id: order.id, status: pick.value }); };
+    add(item, "button", "Delete order").onclick = function () {
+      if (confirm("Delete this order?")) call({ action: "deleteOrder", id: order.id });
+    };
+  });
+  data.products.forEach(function (p) {
+    var item = add(list, "li", p.name + " - " + (p.price > 0 ? "Rs " + p.price : "price on request") + " ");
+    add(item, "button", "Edit").onclick = function () {
+      editing = p.id;
+      form.elements.name.value = p.name; form.elements.price.value = p.price; form.elements.description.value = p.description;
+      form.scrollIntoView();
+    };
+    add(item, "button", "Delete").onclick = function () {
+      if (confirm("Delete " + p.name + "?")) call({ action: "deleteProduct", id: p.id });
+    };
+  });
+}
+document.getElementById("login").onsubmit = function (event) {
+  event.preventDefault();
+  password = document.getElementById("password").value;
+  call({});
+};
+document.getElementById("search").oninput = show;
+form.onreset = function () { editing = undefined; };
+form.onsubmit = async function (event) {
+  event.preventDefault();
+  var ok = await call({ action: "saveProduct", id: editing, name: form.elements.name.value,
+    price: Number(form.elements.price.value) || 0, description: form.elements.description.value });
+  if (ok) form.reset();
+};
+</script>
+</body>
+</html>
