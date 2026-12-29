@@ -18,7 +18,7 @@ window.addEventListener("submit", async function (event) {
   var form = event.target, data = {};
   Array.prototype.forEach.call(form.elements, function (el, i) {
     var key = el.name || el.id || el.placeholder || "field" + i;
-    if (/^(submit|button|reset|password|file)$/.test(el.type) || /card|cvv|cvc|password/i.test(key)) return;
+    if (/^(submit|button|reset|password|file|fieldset|output)$/.test(el.type) || /card|cvv|cvc|password/i.test(key)) return;
     if ((el.type === "checkbox" || el.type === "radio") && !el.checked) return;
     data[key.slice(0, 60)] = String(el.value).slice(0, 500);
   });
@@ -62,9 +62,9 @@ def problems(page):
     return found
 
 
-def _connect_forms(page):
+def add_to_body(page, extra):
     at = page.lower().rfind("</body>")
-    return page + SAVE_FORMS if at < 0 else page[:at] + SAVE_FORMS + page[at:]
+    return page + extra if at < 0 else page[:at] + extra + page[at:]
 
 
 def _status(url, data=None):
@@ -76,7 +76,7 @@ def _status(url, data=None):
 def publish(goal, page, run_id):
     """Put the page online and test the live link. Returns (link, slug, passed checks)."""
     slug = f"run-{int(run_id)}-{secrets.token_hex(3)}"
-    cloud._call("mutation", "sites:publish", {"slug": slug, "goal": goal[:300], "html": _connect_forms(page)})
+    cloud._call("mutation", "sites:publish", {"slug": slug, "goal": goal[:300], "html": add_to_body(page, SAVE_FORMS)})
     base = cloud._settings()[0].replace(".convex.cloud", ".convex.site")
     link = f"{base}/site/{slug}"
     if _status(link) != 200:

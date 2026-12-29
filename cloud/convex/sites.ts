@@ -5,7 +5,7 @@ import { check } from "./check";
 const MAX_PER_SITE = 200; // the forms are public, so what they can store is limited
 
 export const publish = mutation({
-  args: { secret: v.string(), slug: v.string(), goal: v.string(), html: v.string() },
+  args: { secret: v.string(), slug: v.string(), goal: v.string(), html: v.string(), adminKey: v.optional(v.string()) },
   handler: async (ctx, { secret, ...site }) => {
     check(secret);
     await ctx.db.insert("sites", site);
@@ -67,5 +67,19 @@ export const submit = internalMutation({
     if (rows.length >= MAX_PER_SITE) return false;
     await ctx.db.insert("submissions", args);
     return true;
+  },
+});
+
+// a project's admin page: with the right password, remove one order (optional) and list the rest
+export const admin = internalMutation({
+  args: { slug: v.string(), key: v.string(), remove: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const site = await ctx.db.query("sites").withIndex("by_slug", (q) => q.eq("slug", args.slug)).unique();
+    if (!site?.adminKey || site.adminKey !== args.key) return null;
+    const list = () => ctx.db.query("submissions").withIndex("by_slug", (q) => q.eq("slug", args.slug))
+      .order("desc").take(MAX_PER_SITE);
+    const gone = (await list()).find((row) => row._id === args.remove);
+    if (gone) await ctx.db.delete(gone._id);
+    return (await list()).map((r) => ({ id: r._id, created: r._creationTime, data: r.data }));
   },
 });

@@ -142,6 +142,9 @@ async function decide(el, decision) {
     const url = URL.createObjectURL(new Blob([res.content], { type: "text/plain" }));
     out.innerHTML = `<a href="${url}" download="${res.file}">Download ${res.file}</a>
       ${res.link ? `<p><a href="${esc(res.link)}" target="_blank" rel="noopener">Open your live website</a></p>` : ""}
+      ${res.admin_password ? `<p>Admin page: <b>admin.html</b> &middot; password <b>${esc(res.admin_password)}</b> (shown only now, save it)</p>` : ""}
+      ${res.repo ? `<p><a href="${esc(res.repo)}" target="_blank" rel="noopener">Open the GitHub repository</a></p>` : ""}
+      ${res.notes && res.notes.length ? `<p class="muted">${res.notes.map(esc).join("<br>")}</p>` : ""}
       ${res.publish_error ? `<p class="muted">Not published: ${esc(res.publish_error)}</p>` : ""}
       ${res.checks ? `<p class="muted">Checked: ${res.checks.map(esc).join(" &middot; ")}</p>` : ""}
       ${res.folder ? `<p class="muted">Saved in ${esc(res.folder)}</p>

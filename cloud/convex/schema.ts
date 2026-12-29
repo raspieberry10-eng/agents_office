@@ -18,6 +18,7 @@ export default defineSchema({
     detail: v.string(),
   }).index("by_created", ["created"]),
   // websites built by the Developer agent, and what visitors send through their forms
-  sites: defineTable({ slug: v.string(), goal: v.string(), html: v.string() }).index("by_slug", ["slug"]),
+  // adminKey is the SHA-256 of the password of a project's admin page
+  sites: defineTable({ slug: v.string(), goal: v.string(), html: v.string(), adminKey: v.optional(v.string()) }).index("by_slug", ["slug"]),
   submissions: defineTable({ slug: v.string(), data: v.string() }).index("by_slug", ["slug"]),
 });

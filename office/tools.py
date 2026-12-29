@@ -8,14 +8,15 @@ import os
 import re
 from pathlib import Path
 
-from . import cloud, site
+from . import cloud, project, site
 from .agents import make_agent
 from .config import SPECIALISTS
 
 FILE = "office-results.md"
 TOOL = "results_file"
 WEBSITE = "website"
-TOOLS = (TOOL, WEBSITE)
+PROJECT = "project"
+TOOLS = (TOOL, WEBSITE, PROJECT)
 # Vercel can only write to /tmp
 SITES = Path("/tmp/sites") if os.getenv("VERCEL") else Path(__file__).parent.parent / "sites"
 
@@ -42,7 +43,9 @@ def proposals():
     writers = ", ".join(SPECIALISTS[aid][0] for aid, _, _ in SECTIONS.values())
     return [{"tool": TOOL, "title": "Project plan, budget, web page and launch post", "file": FILE, "agent": writers},
             {"tool": WEBSITE, "title": "Build the website and publish it online (public link)", "file": "index.html",
-             "agent": SPECIALISTS["DEV"][0]}]
+             "agent": SPECIALISTS["DEV"][0]},
+            {"tool": PROJECT, "title": "Build a full project: several pages, GitHub repo and Vercel deploy",
+             "file": "4 pages", "agent": SPECIALISTS["DEV"][0]}]
 
 
 def write_section(section, goal, report):
@@ -97,7 +100,15 @@ def build_website(goal, report, run_id):
     return out
 
 
+def build_project(goal, report, run_id):
+    developer = make_agent(SPECIALISTS["DEV"][0], "Write exactly the one file you are asked for, complete, "
+                           "with no explanation. " + project.BRIEF, coding=True)
+    return project.build(developer, goal, report, run_id, SITES)
+
+
 def run_tool(tool, goal, report, run_id=0):
+    if tool == PROJECT:
+        return build_project(goal, report, run_id)
     if tool == WEBSITE:
         return build_website(goal, report, run_id)
     if tool != TOOL:

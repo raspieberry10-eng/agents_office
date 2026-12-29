@@ -20,6 +20,8 @@ http.route({
   pathPrefix: "/submit/",
   method: "POST",
   handler: httpAction(async (ctx, request) => {
+    // the full projects are hosted on Vercel, so their forms post from another address
+    const open = { "Access-Control-Allow-Origin": "*" };
     const body = await request.text();
     if (body.length > 4000) return new Response("Too large", { status: 413 });
     let data: unknown;
@@ -32,7 +34,29 @@ http.route({
       return new Response("Bad request", { status: 400 });
     }
     const saved = await ctx.runMutation(internal.sites.submit, { slug: last(request), data: JSON.stringify(data) });
-    return new Response(saved ? "ok" : "Not accepted", { status: saved ? 200 : 403 });
+    return new Response(saved ? "ok" : "Not accepted", { status: saved ? 200 : 403, headers: open });
+  }),
+});
+
+http.route({
+  pathPrefix: "/admin/",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const open = { "Access-Control-Allow-Origin": "*" };
+    let password = "";
+    let remove: string | undefined;
+    try {
+      const body = JSON.parse(await request.text());
+      password = String(body.password ?? "").slice(0, 100);
+      if (typeof body.remove === "string") remove = body.remove;
+    } catch {
+      return new Response("Bad request", { status: 400, headers: open });
+    }
+    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(password));
+    const key = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
+    const orders = await ctx.runMutation(internal.sites.admin, { slug: last(request), key, remove });
+    if (orders === null) return new Response("Wrong password", { status: 401, headers: open });
+    return Response.json(orders, { headers: open });
   }),
 });
 
