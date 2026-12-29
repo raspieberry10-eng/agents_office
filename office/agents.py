@@ -60,8 +60,8 @@ def with_switching(models):
     return RunnableLambda(call)
 
 
-@lru_cache(maxsize=2)
-def get_llm(coding=False):
+@lru_cache(maxsize=4)
+def get_llm(coding=False, fast=False):
     key = os.environ.get(config.API_KEY_ENV)
     if not key:
         raise RuntimeError(f"Set the {config.API_KEY_ENV} environment variable first.")
@@ -71,7 +71,7 @@ def get_llm(coding=False):
         return with_switching(groq)
     free = [(name, make_model(name, backup_key, config.BACKUP_URL))
             for name in (config.CODING_MODELS if coding else config.BACKUP_MODELS)]
-    return with_switching(free + groq if coding else groq + free)
+    return with_switching(free + groq if coding and not fast else groq + free)
 
 
 def remove_thinking(text):
@@ -79,9 +79,9 @@ def remove_thinking(text):
     return re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
 
 
-def make_agent(role, style="Answer in 2 short bullets.", coding=False):
+def make_agent(role, style="Answer in 2 short bullets.", coding=False, fast=False):
     """Return a runnable: .invoke({"task": "..."}) -> text answer."""
     # the instructions are passed as a ready message, so braces in them (JSON examples) stay as written
     prompt = ChatPromptTemplate.from_messages(
         [SystemMessage(content=f'You are the {role}. {style}{config.RULES}'), ('human', '{task}')])
-    return prompt | get_llm(coding) | StrOutputParser() | remove_thinking
+    return prompt | get_llm(coding, fast) | StrOutputParser() | remove_thinking

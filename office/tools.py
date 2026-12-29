@@ -62,7 +62,7 @@ def write_section(section, goal, report):
 
 def build_project(goal, report, run_id, say):
     developer = make_agent(SPECIALISTS["DEV"][0], "Write exactly the one file you are asked for, complete, "
-                           "with no explanation. " + project.BRIEF, coding=True)
+                           "with no explanation. " + project.BRIEF, coding=True, fast=bool(os.getenv("VERCEL")))
     reviewer = make_agent(SPECIALISTS["QA"][0], "Answer in one or two short sentences.")
     # Vercel stops a request after 300 seconds: leave time for the database, GitHub and the deploy
     limit = 200 if os.getenv("VERCEL") else None

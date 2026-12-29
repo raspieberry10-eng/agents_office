@@ -24,7 +24,8 @@ PAGES = {  # file -> what belongs on it
     "contact.html": "one order or contact <form> with named fields and a submit button",
 }
 BRIEF = ("Use no external links, images or fonts. Never ask for passwords or card details. "
-         "Where a fact is unknown write 'needs input'.")
+         "Customers read these pages, so never write 'needs input' or 'TBD', whatever other rules say: leave out any "
+         "fact you were not given (prices, hours, areas, phone, address) and never invent it.")
 
 
 def _code(answer, start=None):
@@ -84,16 +85,41 @@ def make_file(developer, reviewer, name, task, read, check, say=quiet, fallback=
     return fallback
 
 
-PLAIN_CSS = ("body{font-family:system-ui,sans-serif;margin:0;color:#222;line-height:1.6}header,main{max-width:760px;"
-             "margin:0 auto;padding:20px}nav a{margin-right:14px}input,textarea,button{font:inherit;padding:8px;"
-             "margin:6px 0;display:block;width:100%;box-sizing:border-box}")
+# The ready-made design. Used as it is when time is short, and if the agent cannot write one.
+DESIGN_CSS = """*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,"Segoe UI",sans-serif;background:#faf7f2;color:#26221d;line-height:1.65}
+header{background:#1f2a37;color:#fff;padding:18px max(20px,calc(50% - 480px));display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+header h1{margin:0;font-size:1.35rem}
+nav a{color:#e8edf3;text-decoration:none;margin-right:18px;font-weight:600}
+nav a:hover{color:#ffb454}
+main{max-width:1000px;margin:0 auto;padding:28px 20px}
+h1,h2,h3{line-height:1.25}
+a{color:#b45309}
+.hero{background:linear-gradient(135deg,#b45309,#7c2d12);color:#fff;border-radius:18px;padding:56px 32px;text-align:center}
+.hero h2{font-size:2.2rem;margin:0 0 10px}
+.button,button{display:inline-block;background:#d97706;color:#fff;border:0;border-radius:10px;padding:12px 24px;font:inherit;font-weight:700;text-decoration:none;cursor:pointer}
+.button:hover,button:hover{background:#b45309}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:18px;margin:26px 0}
+.card{background:#fff;border:1px solid #eadfce;border-radius:14px;padding:22px;box-shadow:0 8px 24px rgba(60,40,10,.07)}
+table{width:100%;border-collapse:collapse;background:#fff;border-radius:12px;overflow:hidden}
+th,td{padding:12px 14px;border-bottom:1px solid #eadfce;text-align:left}
+th{background:#f3e9da}
+form{background:#fff;border:1px solid #eadfce;border-radius:14px;padding:24px;max-width:560px;margin:20px auto}
+label{display:block;font-weight:600;margin-top:10px}
+input,select,textarea{display:block;width:100%;font:inherit;padding:11px 12px;margin:6px 0 12px;border:1px solid #d8c9b3;border-radius:10px}
+footer{text-align:center;padding:26px;color:#7a6f61;border-top:1px solid #eadfce}
+"""
+CLASSES = "header with h1 and nav, main, .hero, .grid with .card, table, form, .button, footer"
 
 
 def plain_page(name, goal):
     """A small page that always passes the checks, used only when the agents could not write one."""
     title = html.escape(goal)
     menu = "".join(f'<a href="{p}">{p[:-5].replace("index", "home").title()}</a>' for p in PAGES)
-    body = f"<p>{html.escape(name[:-5].title())} details: needs input.</p>"
+    cards = "".join(f'<div class="card"><h3><a href="{p}">{p[:-5].title()}</a></h3><p>Contact us to know more.</p></div>'
+                    for p in PAGES if p not in (name, "index.html"))
+    body = (f'<section class="hero"><h2>{title}</h2><a class="button" href="contact.html">Contact us</a></section>'
+            f'<div class="grid">{cards}</div>')
     if name == "contact.html":
         body = ('<form><input name="name" placeholder="Your name" required><input name="phone" placeholder="Phone" '
                 'required><textarea name="message" placeholder="Your order or message"></textarea>'
@@ -125,21 +151,26 @@ def write_files(developer, reviewer, goal, report, say=quiet, limit=None):
     `limit` is the number of seconds there are for this, when the host cuts long jobs off.
     """
     end = None if limit is None else time.time() + limit
-    left = lambda share=1.0: None if end is None else end - time.time() - limit * (1 - share)
-    about = f"Goal: {goal}\nCompany report:\n{report}"
-    say("Writing style.css (colors and design)...")
-    css = in_time({"style.css": (lambda: make_file(developer, reviewer, "style.css",
-                    f"{about}\nWrite only the file style.css: a good looking, mobile friendly design with a header "
-                    "menu, hero, cards, table, form and footer.", _code,
-                    lambda text: [] if "{" in text and text.count("{") == text.count("}") else ["it is incomplete"], say,
-                    fallback=PLAIN_CSS), PLAIN_CSS)}, left(0.4), say)["style.css"]
+    left = lambda: None if end is None else end - time.time()
+    about = f"{BRIEF}\nGoal: {goal}\nCompany report:\n{report}"
+    if limit is None:
+        say("Writing style.css (colors and design)...")
+        css = make_file(developer, reviewer, "style.css",
+                        f"{about}\nWrite only the file style.css: a good looking, mobile friendly design for these "
+                        f"parts: {CLASSES}.", _code,
+                        lambda text: [] if "{" in text and text.count("{") == text.count("}") else ["it is incomplete"],
+                        say, fallback=DESIGN_CSS)
+    else:  # writing a style sheet would use up the time and tokens the pages need
+        say("Online time is limited: using the office's ready-made design for style.css.")
+        css = DESIGN_CSS
     say(f"Done: style.css ({len(css):,} characters)", css)
     files = {"style.css": css}
     menu = ", ".join(PAGES)
     jobs = {}
     for name, what in PAGES.items():
         task = (f"{about}\nThe site has these pages: {menu}. Every page has the same header menu linking to all "
-                f'of them and uses <link rel="stylesheet" href="style.css">. The style sheet:\n{css[:3000]}\n'
+                f'of them and uses <link rel="stylesheet" href="style.css">. Use these parts: {CLASSES}. Keep the page '
+                f'under 120 lines, with no <style> of its own. The style sheet:\n{css[:3000]}\n'
                 f"Write only the file {name}: {what}. Reply with the HTML only.")
         say(f"Writing {name}: {what}...")
 
@@ -150,7 +181,8 @@ def write_files(developer, reviewer, goal, report, say=quiet, limit=None):
             return page
 
         jobs[name] = (one, plain_page(name, goal))
-    files.update(in_time(jobs, left(), say))
+    for name, page in in_time(jobs, left(), say).items():  # a safety net if a model still wrote it
+        files[name] = re.sub(r"needs input", "ask us", page, flags=re.I)
     return files
 
 

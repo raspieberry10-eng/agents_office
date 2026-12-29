@@ -170,20 +170,20 @@ async function decide(el, decision) {
     const res = await approveWithLog({ ...current, tool: el.dataset.tool, decision }, out);
     if (res.error) throw res.error;
     if (res.status === "REJECTED") { out.textContent = "Rejected. Nothing was created."; return; }
-    const url = URL.createObjectURL(new Blob([res.content], { type: "text/plain" }));
     const steps = out.querySelector(".joblog").outerHTML;
-    out.innerHTML = `${steps}<a href="${url}" download="${res.file}">Download ${res.file}</a>
-      ${res.link ? `<p><a href="${esc(res.link)}" target="_blank" rel="noopener">Open your live website</a></p>` : ""}
-      ${res.admin_password ? `<p>Admin page: <b>admin.html</b> &middot; password <b>${esc(res.admin_password)}</b> (shown only now, save it)</p>` : ""}
-      ${res.repo ? `<p><a href="${esc(res.repo)}" target="_blank" rel="noopener">Open the GitHub repository</a></p>` : ""}
-      ${res.notes && res.notes.length ? `<p class="muted">${res.notes.map(esc).join("<br>")}</p>` : ""}
-      ${res.publish_error ? `<p class="muted">Not published: ${esc(res.publish_error)}</p>` : ""}
-      ${res.checks ? `<p class="muted">Checked: ${res.checks.map(esc).join(" &middot; ")}</p>` : ""}
-      ${res.folder ? `<p class="muted">Saved in ${esc(res.folder)}</p>
-        <iframe class="site" sandbox="allow-scripts" title="Website preview"></iframe>` : ""}
-      <details><summary>${res.folder ? "Code" : "Preview"}</summary><pre>${esc(res.content)}</pre></details>`;
-    // sandboxed without same-origin: the generated page cannot reach this app or its login
-    if (res.folder) out.querySelector("iframe").srcdoc = res.content;
+    const link = u => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a>`;
+    const notes = res.notes && res.notes.length ? `<p class="muted">${res.notes.map(esc).join("<br>")}</p>` : "";
+    if (res.folder) {   // a project: links only
+      out.innerHTML = `${steps}
+        ${res.link ? `<p>Website: ${link(res.link)}</p>` : ""}
+        ${res.link && res.admin_password ? `<p>Admin page: ${link(res.link + "/admin.html")}</p>` : ""}
+        ${res.admin_password ? `<p>Admin password: <b>${esc(res.admin_password)}</b> (shown only now, save it)</p>` : ""}
+        ${res.repo ? `<p>GitHub code: ${link(res.repo)}</p>` : ""}${notes}`;
+      return;
+    }
+    const url = URL.createObjectURL(new Blob([res.content], { type: "text/plain" }));
+    out.innerHTML = `${steps}<a href="${url}" download="${res.file}">Download ${res.file}</a>${notes}
+      <details><summary>Preview</summary><pre>${esc(res.content)}</pre></details>`;
   } catch (e) {
     out.insertAdjacentHTML("beforeend", `<p class="muted">Error: ${esc(e)}</p>`);
     buttons.forEach(b => b.disabled = false);
