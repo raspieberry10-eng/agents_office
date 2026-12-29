@@ -201,7 +201,7 @@ async function toggleHistory() {
   box.innerHTML = `<div class="hhead"><h3>History</h3><button id="histClose" aria-label="Close">&times;</button></div>
     ${Array.isArray(sites) && sites.length ? `<h4>Websites</h4>${sites.map(s => `<div class="run site-row"><b>${esc(s.goal)}</b>
         <a href="${esc(s.link)}" target="_blank" rel="noopener">Open</a>
-        <button data-site="${esc(s.slug)}">Orders</button><ul></ul></div>`).join("")}` : ""}
+        <button data-site="${esc(s.slug)}">Orders</button><button class="del" data-del="${esc(s.slug)}">Delete</button><ul></ul></div>`).join("")}` : ""}
     ${runs.length || activity.length ? '<button id="histClear" class="clear">Clear history</button>' : ""}
     <h4>Past runs</h4>${runs.map(r => `<details class="run"><summary><b>${esc(r.goal)}</b>
         <span class="pill ${r.status === "FAILED" ? "bad" : ""}">${nice(r.status)}</span>
@@ -219,6 +219,13 @@ async function toggleHistory() {
     box.hidden = true;
     toggleHistory();   // open it again, now empty
   };
+  box.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
+    const name = b.parentElement.querySelector("b").textContent;
+    if (!confirm(`Delete "${name}" and its orders? This cannot be undone.`)) return;
+    const reply = await fetch("/api/sites/delete", { method: "POST", body: JSON.stringify({ slug: b.dataset.del }) });
+    if (!reply.ok) return alert("It could not be deleted. Please try again.");
+    b.parentElement.remove();
+  });
   box.querySelectorAll("[data-site]").forEach(b => b.onclick = async () => {
     const rows = await (await fetch("/api/orders?site=" + encodeURIComponent(b.dataset.site))).json();
     const list = b.parentElement.querySelector("ul");

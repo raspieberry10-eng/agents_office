@@ -31,6 +31,18 @@ export const submissions = query({
   },
 });
 
+// the Owner takes a website off the list: its entry and its orders are deleted
+export const remove = mutation({
+  args: { secret: v.string(), slug: v.string() },
+  handler: async (ctx, args) => {
+    check(args.secret);
+    for (const table of ["submissions", "sites"] as const) {
+      const rows = await ctx.db.query(table).withIndex("by_slug", (q) => q.eq("slug", args.slug)).collect();
+      for (const row of rows) await ctx.db.delete(row._id);
+    }
+  },
+});
+
 // removes the entry the office's own test sent
 export const removeTests = mutation({
   args: { secret: v.string(), slug: v.string() },

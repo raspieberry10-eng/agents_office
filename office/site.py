@@ -72,6 +72,11 @@ def sites():
     return [{**row, "link": f"{base}/site/{row['slug']}"} for row in cloud._call("query", "sites:list", {})]
 
 
+def delete(slug):
+    """Remove one website and its orders from the database. Its GitHub repo and Vercel project stay."""
+    cloud._call("mutation", "sites:remove", {"slug": slug})
+
+
 def submissions(slug):
     if not cloud.enabled():
         return []

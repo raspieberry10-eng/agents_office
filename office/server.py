@@ -131,6 +131,13 @@ class Handler(BaseHTTPRequestHandler):
                 errors.record("clear history", e)
                 return self._send(json.dumps({"error": str(e)[:200]}), "application/json", 500)
             return self._send('{"ok": true}', "application/json")
+        if self.path == "/api/sites/delete":
+            try:
+                site.delete(str(self._body().get("slug", ""))[:60])
+            except Exception as e:
+                errors.record("delete website", e)
+                return self._send(json.dumps({"error": str(e)[:200]}), "application/json", 500)
+            return self._send('{"ok": true}', "application/json")
         if self.path == "/api/run":
             return self._run()
         if self.path == "/api/approve":
