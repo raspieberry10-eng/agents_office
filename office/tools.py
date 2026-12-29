@@ -38,12 +38,14 @@ def check_permission(agent_id, section):
 
 
 def proposals():
-    """What the Owner can approve. A full project takes longer than Vercel allows, so it is laptop only."""
+    """What the Owner can approve. Online, a full project is kept in GitHub and Vercel, so both tokens are needed."""
     writers = ", ".join(SPECIALISTS[aid][0] for aid, _, _ in SECTIONS.values())
     found = [{"tool": TOOL, "title": "Project plan, budget, web page and launch post", "file": FILE, "agent": writers},
             {"tool": PROJECT, "title": "Build a full project: several pages, GitHub repo and Vercel deploy",
              "file": "4 pages", "agent": SPECIALISTS["DEV"][0]}]
-    return found[:1] if os.getenv("VERCEL") else found
+    if os.getenv("VERCEL") and not (os.getenv("GITHUB_TOKEN") and os.getenv("VERCEL_TOKEN")):
+        return found[:1]
+    return found
 
 
 def write_section(section, goal, report):
@@ -62,7 +64,9 @@ def build_project(goal, report, run_id, say):
     developer = make_agent(SPECIALISTS["DEV"][0], "Write exactly the one file you are asked for, complete, "
                            "with no explanation. " + project.BRIEF, coding=True)
     reviewer = make_agent(SPECIALISTS["QA"][0], "Answer in one or two short sentences.")
-    return project.build(developer, reviewer, goal, report, run_id, SITES, say)
+    # Vercel stops a request after 300 seconds: leave time for the database, GitHub and the deploy
+    limit = 200 if os.getenv("VERCEL") else None
+    return project.build(developer, reviewer, goal, report, run_id, SITES, say, limit)
 
 
 def run_tool(tool, goal, report, run_id=0, say=project.quiet):

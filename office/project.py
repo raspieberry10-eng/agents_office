@@ -13,6 +13,7 @@ import secrets
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor, wait
 
 from . import cloud, errors, site
 
@@ -102,28 +103,54 @@ def plain_page(name, goal):
             f'href="style.css"></head><body><header><h1>{title}</h1><nav>{menu}</nav></header><main>{body}</main></body></html>')
 
 
-def write_files(developer, reviewer, goal, report, say=quiet):
-    """The Developer agent writes the style sheet, then each page to match it."""
+def in_time(jobs, seconds, say):
+    """Run {name: (work, fallback)} side by side. What is not ready after `seconds` gets its fallback."""
+    pool = ThreadPoolExecutor(len(jobs))
+    futures = {name: pool.submit(work) for name, (work, _) in jobs.items()}
+    wait(futures.values(), timeout=None if seconds is None else max(seconds, 0))
+    pool.shutdown(wait=False, cancel_futures=True)
+    done = {}
+    for name, future in futures.items():
+        if future.done():
+            done[name] = future.result()
+        else:
+            say(f"No time left for {name}. Using a ready-made simple version.")
+            done[name] = jobs[name][1]
+    return done
+
+
+def write_files(developer, reviewer, goal, report, say=quiet, limit=None):
+    """The Developer agent writes the style sheet, then the pages (side by side) to match it.
+
+    `limit` is the number of seconds there are for this, when the host cuts long jobs off.
+    """
+    end = None if limit is None else time.time() + limit
+    left = lambda share=1.0: None if end is None else end - time.time() - limit * (1 - share)
     about = f"Goal: {goal}\nCompany report:\n{report}"
     say("Writing style.css (colors and design)...")
-    css = make_file(developer, reviewer, "style.css",
+    css = in_time({"style.css": (lambda: make_file(developer, reviewer, "style.css",
                     f"{about}\nWrite only the file style.css: a good looking, mobile friendly design with a header "
                     "menu, hero, cards, table, form and footer.", _code,
                     lambda text: [] if "{" in text and text.count("{") == text.count("}") else ["it is incomplete"], say,
-                    fallback=PLAIN_CSS)
+                    fallback=PLAIN_CSS), PLAIN_CSS)}, left(0.4), say)["style.css"]
     say(f"Done: style.css ({len(css):,} characters)", css)
     files = {"style.css": css}
     menu = ", ".join(PAGES)
+    jobs = {}
     for name, what in PAGES.items():
         task = (f"{about}\nThe site has these pages: {menu}. Every page has the same header menu linking to all "
                 f'of them and uses <link rel="stylesheet" href="style.css">. The style sheet:\n{css[:3000]}\n'
                 f"Write only the file {name}: {what}. Reply with the HTML only.")
         say(f"Writing {name}: {what}...")
-        page = make_file(developer, reviewer, name, task, lambda answer: _code(answer, "html"),
-                         lambda text, name=name: page_problems(name, text), say,
-                         fallback=plain_page(name, goal))
-        files[name] = page
-        say(f"Done: {name} ({len(page):,} characters), checks passed", page)
+
+        def one(name=name, task=task):
+            page = make_file(developer, reviewer, name, task, lambda answer: _code(answer, "html"),
+                             lambda text: page_problems(name, text), say, fallback=plain_page(name, goal))
+            say(f"Done: {name} ({len(page):,} characters), checks passed", page)
+            return page
+
+        jobs[name] = (one, plain_page(name, goal))
+    files.update(in_time(jobs, left(), say))
     return files
 
 
@@ -245,8 +272,8 @@ def deploy_to_vercel(name, files, token):
     raise RuntimeError("Vercel is still deploying, check the Vercel dashboard")
 
 
-def build(developer, reviewer, goal, report, run_id, sites_folder, say=quiet):
-    files = write_files(developer, reviewer, goal, report, say)
+def build(developer, reviewer, goal, report, run_id, sites_folder, say=quiet, limit=None):
+    files = write_files(developer, reviewer, goal, report, say, limit)
     name = f"office-run-{int(run_id)}-{secrets.token_hex(3)}"
     checks, notes = ["4 pages and a style sheet", "links between pages work"], []
     password = None

@@ -137,11 +137,14 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
 
+        lock = Lock()  # pages are written side by side
+
         def send(event):
             try:
-                self.wfile.write((json.dumps(event) + "\n").encode())
-                self.wfile.flush()
-            except OSError:  # the page was closed: still finish the job
+                with lock:
+                    self.wfile.write((json.dumps(event) + "\n").encode())
+                    self.wfile.flush()
+            except (OSError, ValueError):  # the page was closed: still finish the job
                 pass
 
         def say(message, code=""):
