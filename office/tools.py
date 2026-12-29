@@ -1,15 +1,22 @@
-"""The tool that produces a real file. It runs only after the Owner approves.
+"""The tools that produce real files. They run only after the Owner approves.
 
 Four agents each write one section of a single Markdown file, and each may write only its own section.
+The Developer agent can also write a one-page website, saved as sites/run-<id>/index.html.
 Nothing here runs code, sends messages or spends money.
 """
+import os
 import re
+from pathlib import Path
 
 from .agents import make_agent
 from .config import SPECIALISTS
 
 FILE = "office-results.md"
 TOOL = "results_file"
+WEBSITE = "website"
+TOOLS = (TOOL, WEBSITE)
+# Vercel can only write to /tmp
+SITES = Path("/tmp/sites") if os.getenv("VERCEL") else Path(__file__).parent.parent / "sites"
 
 # section -> (the only agent allowed to write it, title, instructions)
 SECTIONS = {
@@ -32,7 +39,9 @@ def check_permission(agent_id, section):
 
 def proposals():
     writers = ", ".join(SPECIALISTS[aid][0] for aid, _, _ in SECTIONS.values())
-    return [{"tool": TOOL, "title": "Project plan, budget, web page and launch post", "file": FILE, "agent": writers}]
+    return [{"tool": TOOL, "title": "Project plan, budget, web page and launch post", "file": FILE, "agent": writers},
+            {"tool": WEBSITE, "title": "Build the website (front end only)", "file": "index.html",
+             "agent": SPECIALISTS["DEV"][0]}]
 
 
 def write_section(section, goal, report):
@@ -47,7 +56,34 @@ def write_section(section, goal, report):
     return f"## {title}\n\n*Written by the {name}*\n\n{text}"
 
 
-def run_tool(tool, goal, report):
+def extract_page(answer):
+    """The HTML page inside a model's answer, or None if it is missing or cut off."""
+    found = re.search(r"(<!doctype html.*?</html>|<html.*?</html>)", answer, flags=re.S | re.I)
+    return found.group(1) if found else None
+
+
+def build_website(goal, report, run_id):
+    name, _, _ = SPECIALISTS["DEV"]
+    developer = make_agent(name, (
+        "Write a complete, good looking, mobile friendly one-page website for the goal. Put all CSS and "
+        "JavaScript inside the file and use no external links or images. Include a header, a section about "
+        "what is offered and a contact or order form. Reply with the HTML file only, from <!DOCTYPE html> "
+        "to </html>."), coding=True)
+    for _ in range(2):  # one more try if the page came back cut off
+        page = extract_page(developer.invoke({"task": f"Goal: {goal}\nCompany report:\n{report}"}))
+        if page:
+            break
+    else:
+        raise RuntimeError("the Developer agent did not return a complete page, please approve again")
+    folder = SITES / f"run-{int(run_id)}"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "index.html").write_text(page, encoding="utf-8")
+    return {"file": "index.html", "content": page, "folder": str(folder)}
+
+
+def run_tool(tool, goal, report, run_id=0):
+    if tool == WEBSITE:
+        return build_website(goal, report, run_id)
     if tool != TOOL:
         raise ValueError("unknown tool")
     parts = [f"# {goal}", f"## CEO report\n\n{report}"]

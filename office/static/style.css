@@ -185,3 +185,4 @@ border-left:1px solid var(--line);box-shadow:-20px 0 50px rgba(0,0,0,.45);paddin
 .login button{font:inherit;font-weight:600;color:#fff;background:var(--a);border:0;border-radius:8px;padding:11px;margin-top:20px;cursor:pointer}
 .login button:disabled{opacity:.5}
 .login .err{text-align:center;font-size:14px;margin-top:12px;min-height:21px}
+.site{width:100%;height:420px;border:1px solid #2a3344;border-radius:10px;background:#fff;margin-top:8px}

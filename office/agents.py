@@ -10,12 +10,12 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.rate_limiters import InMemoryRateLimiter
 from langchain_core.runnables import RunnableLambda
 from langchain_openai import ChatOpenAI
-from openai import APIStatusError
+from openai import APIError
 
 from . import config
 
 
-def make_model(name, key):
+def make_model(name, key, base_url=config.BASE_URL):
     # each model has its own Groq limit, so each one gets its own pace
     limiter = InMemoryRateLimiter(requests_per_second=config.REQUESTS_PER_MINUTE / 60, max_bucket_size=2)
     extra = {}
@@ -23,7 +23,9 @@ def make_model(name, key):
         extra = {"reasoning_effort": "low"}  # fewer tokens per answer
     elif "qwen" in name:
         extra = {"max_tokens": 500, "reasoning_effort": "none"}  # free plan: under 1000 output tokens a minute
-    return ChatOpenAI(model=name, base_url=config.BASE_URL, api_key=key, rate_limiter=limiter,
+    if name.endswith(":free"):
+        extra = {"timeout": 90}  # some free models are slow; give up and try the next one
+    return ChatOpenAI(model=name, base_url=base_url, api_key=key, rate_limiter=limiter,
                       max_retries=1, **extra)
 
 
@@ -32,14 +34,16 @@ def with_switching(models):
     resting = {}  # model name -> time when it may be tried again
 
     def call(prompt):
+        error = None
         for _ in range(4):
             for name, model in models:
                 if resting.get(name, 0) > time.time():
                     continue
                 try:
                     return model.invoke(prompt)
-                except APIStatusError as e:
-                    if e.status_code not in (413, 429):  # 413: too large for this model's limit
+                except APIError as e:
+                    # 413: too large for this model's limit. A free backup is skipped on any error.
+                    if getattr(e, "status_code", None) not in (413, 429) and not name.endswith(":free"):
                         raise
                     daily = "per day" in str(e)
                     resting[name] = time.time() + (600 if daily else 30)
@@ -54,12 +58,18 @@ def with_switching(models):
     return RunnableLambda(call)
 
 
-@lru_cache(maxsize=1)
-def get_llm():
+@lru_cache(maxsize=2)
+def get_llm(coding=False):
     key = os.environ.get(config.API_KEY_ENV)
     if not key:
         raise RuntimeError(f"Set the {config.API_KEY_ENV} environment variable first.")
-    return with_switching([(name, make_model(name, key)) for name in config.MODELS])
+    groq = [(name, make_model(name, key)) for name in (config.CODING_GROQ if coding else config.MODELS)]
+    backup_key = os.environ.get(config.BACKUP_KEY_ENV)
+    if not backup_key:
+        return with_switching(groq)
+    free = [(name, make_model(name, backup_key, config.BACKUP_URL))
+            for name in (config.CODING_MODELS if coding else config.BACKUP_MODELS)]
+    return with_switching(free + groq if coding else groq + free)
 
 
 def remove_thinking(text):
@@ -67,9 +77,9 @@ def remove_thinking(text):
     return re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
 
 
-def make_agent(role, style="Answer in 2 short bullets."):
+def make_agent(role, style="Answer in 2 short bullets.", coding=False):
     """Return a runnable: .invoke({"task": "..."}) -> text answer."""
     # the instructions are passed as a ready message, so braces in them (JSON examples) stay as written
     prompt = ChatPromptTemplate.from_messages(
         [SystemMessage(content=f'You are the {role}. {style}{config.RULES}'), ('human', '{task}')])
-    return prompt | get_llm() | StrOutputParser() | remove_thinking
+    return prompt | get_llm(coding) | StrOutputParser() | remove_thinking

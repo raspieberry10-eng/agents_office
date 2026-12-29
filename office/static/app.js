@@ -121,7 +121,7 @@ function onExtra(e) {                // reviews, messages between departments, a
 
 function showApprovals(items) {
   $("approvals").innerHTML = `<div class="card"><h3>Waiting for your approval</h3>
-    <p class="muted">Nothing is created until you approve it. Approving creates one file and uses 4 model requests.</p>
+    <p class="muted">Nothing is created until you approve it. Each approval creates one file.</p>
     ${items.map(a => `<div class="act" data-tool="${a.tool}"><div><b>${a.title}</b><small>${a.agent} &middot; ${a.file}</small></div>
       <div class="btns"><button class="yes">Approve</button><button class="no">Reject</button></div><div class="out"></div></div>`).join("")}</div>`;
   document.querySelectorAll(".act").forEach(el => {
@@ -141,7 +141,11 @@ async function decide(el, decision) {
     if (res.status === "REJECTED") { out.textContent = "Rejected. Nothing was created."; return; }
     const url = URL.createObjectURL(new Blob([res.content], { type: "text/plain" }));
     out.innerHTML = `<a href="${url}" download="${res.file}">Download ${res.file}</a>
-      <details><summary>Preview</summary><pre>${esc(res.content)}</pre></details>`;
+      ${res.folder ? `<p class="muted">Saved in ${esc(res.folder)}</p>
+        <iframe class="site" sandbox="allow-scripts" title="Website preview"></iframe>` : ""}
+      <details><summary>${res.folder ? "Code" : "Preview"}</summary><pre>${esc(res.content)}</pre></details>`;
+    // sandboxed without same-origin: the generated page cannot reach this app or its login
+    if (res.folder) out.querySelector("iframe").srcdoc = res.content;
   } catch (e) {
     out.textContent = "Error: " + e;
     buttons.forEach(b => b.disabled = false);

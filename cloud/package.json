@@ -1,0 +1,5 @@
+{
+  "name": "agentic-office-cloud",
+  "private": true,
+  "dependencies": { "convex": "^1" }
+}

@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock
 
-from . import auth, config, db, tools, workflow
+from . import auth, cloud, config, db, tools, workflow
 
 STATIC = Path(__file__).parent / "static"
 FILES = {  # only these files can be requested
@@ -26,7 +26,7 @@ def friendly(error):
 def approve(body):
     """The Owner approves or rejects one tool. Only an approved tool runs, and only once."""
     run_id, tool = int(body.get("run_id", 0)), str(body.get("tool", ""))
-    if tool != tools.TOOL:
+    if tool not in tools.TOOLS:
         raise ValueError("unknown tool")
     if db.query("SELECT 1 FROM approvals WHERE run_id=? AND tool=? AND status!='FAILED'", run_id, tool):
         raise ValueError("this action was already decided")
@@ -34,6 +34,7 @@ def approve(body):
     def record(status, result=""):
         db.query("INSERT OR REPLACE INTO approvals VALUES (?,?,?,?,?)", run_id, tool, status, result, db.now())
         db.log(run_id, "Owner", status.lower() + " " + tool)
+        cloud.save(run_id, actor="Owner")
 
     if body.get("decision") != "approve":
         record("REJECTED")
@@ -43,7 +44,7 @@ def approve(body):
     report = saved[0]["report"] if saved else str(body.get("report", ""))[:3000]
     record("APPROVED")
     try:
-        out = tools.run_tool(tool, goal, report)
+        out = tools.run_tool(tool, goal, report, run_id)
     except Exception:
         record("FAILED")
         raise
@@ -101,7 +102,7 @@ class Handler(BaseHTTPRequestHandler):
             team = [{"id": k, "name": n, "head": h} for k, (n, h, _) in config.SPECIALISTS.items()]
             return self._send(json.dumps({"login": auth.enabled(), "departments": config.DEPARTMENTS, "specialists": team}), "application/json")
         if self.path == "/api/history":
-            return self._send(json.dumps(db.history()), "application/json")
+            return self._send(json.dumps(cloud.history()), "application/json")
         if self.path in FILES:
             name, ctype = FILES[self.path]
             return self._send((STATIC / name).read_bytes(), ctype)
@@ -148,12 +149,14 @@ class Handler(BaseHTTPRequestHandler):
             emit({"type": "run", "run_id": run_id})
             report = workflow.build_office(emit, run_id).invoke({"objective": objective})
             db.query("UPDATE runs SET status='APPROVAL_REQUIRED', report=? WHERE id=?", report, run_id)
+            cloud.save(run_id)
             emit({"type": "approvals", "items": tools.proposals()})
         except Exception as e:
             if run_id:
                 db.query("UPDATE runs SET status='FAILED' WHERE id=?", run_id)
                 db.query("UPDATE tasks SET status='FAILED' WHERE run_id=? AND status='IN_PROGRESS'", run_id)
                 db.log(run_id, "system", "run failed", e)
+                cloud.save(run_id)
             emit({"error": friendly(e)})
 
     def log_message(self, fmt, *args):  # keep the console quiet

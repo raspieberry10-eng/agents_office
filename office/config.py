@@ -8,6 +8,22 @@ MODELS = list(dict.fromkeys([MODEL, "openai/gpt-oss-120b", "openai/gpt-oss-20b",
 BASE_URL = os.getenv("OFFICE_BASE_URL", "https://api.groq.com/openai/v1")  # any OpenAI-compatible API
 API_KEY_ENV = "GROQ_API_KEY"
 
+# Optional free backups on OpenRouter, tried in this order after every Groq model.
+# Used only when OPENROUTER_API_KEY is set.
+BACKUP_URL = "https://openrouter.ai/api/v1"
+BACKUP_KEY_ENV = "OPENROUTER_API_KEY"
+BACKUP_MODELS = [
+    "particle-ai/particle-1:free",
+    "recursive/flint-v1.1:free",
+    "nvidia/nemotron-3.5-lightning:free",
+    "nvidia/nemotron-3.5-super-vl:free",
+    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+    "liquid/lfm-3-1.7b:free",
+]
+# The Developer agent writes whole pages, so it starts with the coding models (then these Groq ones).
+CODING_MODELS = BACKUP_MODELS[:4]
+CODING_GROQ = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
+
 HOST, PORT = "127.0.0.1", 8000
 
 # Groq's free tier allows 8000 tokens a minute, so agents take turns. Raise this on a paid plan.

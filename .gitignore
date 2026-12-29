@@ -1,3 +1,9 @@
 data/
 __pycache__/
 *.log
+sites/
+node_modules/
+.env.local
+cloud/AGENTS.md
+cloud/CLAUDE.md
+.env
