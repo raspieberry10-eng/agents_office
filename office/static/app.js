@@ -130,17 +130,49 @@ function showApprovals(items) {
   });
 }
 
+// the approved work arrives as one JSON line per step; show each at once, return the final result
+async function approveWithLog(body, out) {
+  const res = await fetch("/api/approve", { method: "POST", body: JSON.stringify(body) });
+  if (res.status === 401) return location.replace("/login");
+  out.innerHTML = `<ol class="joblog"></ol><div class="busy">Working ${thinking} <span></span></div>`;
+  const log = out.querySelector(".joblog"), started = Date.now();
+  const timer = setInterval(() => out.querySelector(".busy span") && (out.querySelector(".busy span").textContent =
+    Math.round((Date.now() - started) / 1000) + "s"), 1000);
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "", result;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      const parts = (buffer + value).split("\n");
+      buffer = parts.pop();
+      for (const line of parts) {
+        const event = JSON.parse(line);
+        if (event.result) { result = event.result; continue; }
+        log.insertAdjacentHTML("beforeend", `<li><time>${new Date().toLocaleTimeString()}</time> ${esc(event.log)}
+          ${event.code ? `<details><summary>See what was written</summary><pre>${esc(event.code)}</pre></details>` : ""}</li>`);
+      }
+    }
+  } catch (e) {
+    result = undefined;  // the connection broke or the reply was not from the office
+  } finally {
+    clearInterval(timer);
+    out.querySelector(".busy").remove();
+  }
+  return result || { error: "the server stopped the job before it finished (time limit). Run it on your laptop." };
+}
+
 async function decide(el, decision) {
   const buttons = el.querySelectorAll("button"), out = el.querySelector(".out");
   buttons.forEach(b => b.disabled = true);
   out.innerHTML = decision === "approve" ? "Working " + thinking : "";
   try {
-    const res = await (await fetch("/api/approve", { method: "POST",
-      body: JSON.stringify({ ...current, tool: el.dataset.tool, decision }) })).json();
+    const res = await approveWithLog({ ...current, tool: el.dataset.tool, decision }, out);
     if (res.error) throw res.error;
     if (res.status === "REJECTED") { out.textContent = "Rejected. Nothing was created."; return; }
     const url = URL.createObjectURL(new Blob([res.content], { type: "text/plain" }));
-    out.innerHTML = `<a href="${url}" download="${res.file}">Download ${res.file}</a>
+    const steps = out.querySelector(".joblog").outerHTML;
+    out.innerHTML = `${steps}<a href="${url}" download="${res.file}">Download ${res.file}</a>
       ${res.link ? `<p><a href="${esc(res.link)}" target="_blank" rel="noopener">Open your live website</a></p>` : ""}
       ${res.admin_password ? `<p>Admin page: <b>admin.html</b> &middot; password <b>${esc(res.admin_password)}</b> (shown only now, save it)</p>` : ""}
       ${res.repo ? `<p><a href="${esc(res.repo)}" target="_blank" rel="noopener">Open the GitHub repository</a></p>` : ""}
@@ -153,7 +185,7 @@ async function decide(el, decision) {
     // sandboxed without same-origin: the generated page cannot reach this app or its login
     if (res.folder) out.querySelector("iframe").srcdoc = res.content;
   } catch (e) {
-    out.textContent = "Error: " + e;
+    out.insertAdjacentHTML("beforeend", `<p class="muted">Error: ${esc(e)}</p>`);
     buttons.forEach(b => b.disabled = false);
   }
 }

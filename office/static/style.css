@@ -187,3 +187,4 @@ border-left:1px solid var(--line);box-shadow:-20px 0 50px rgba(0,0,0,.45);paddin
 .login .err{text-align:center;font-size:14px;margin-top:12px;min-height:21px}
 .site{width:100%;height:420px;border:1px solid #2a3344;border-radius:10px;background:#fff;margin-top:8px}
 .site-row a{margin:0 10px;color:var(--a)}.site-row ul{margin:6px 0;padding-left:18px;overflow-wrap:anywhere}
+.joblog{flex-basis:100%;margin:10px 0;padding:0;list-style:none;font-size:13px}.joblog li{padding:4px 0;border-bottom:1px solid #2a3344}.joblog time{opacity:.6;margin-right:8px}.joblog pre{max-height:220px;overflow:auto;white-space:pre-wrap}

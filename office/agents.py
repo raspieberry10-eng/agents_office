@@ -42,17 +42,19 @@ def with_switching(models):
                 try:
                     return model.invoke(prompt)
                 except APIError as e:
-                    # 413: too large for this model's limit. A free backup is skipped on any error.
-                    if getattr(e, "status_code", None) not in (413, 429) and not name.endswith(":free"):
+                    # a bad key cannot be fixed by another Groq model; anything else can
+                    if getattr(e, "status_code", None) in (401, 403) and not name.endswith(":free"):
                         raise
                     daily = "per day" in str(e)
                     resting[name] = time.time() + (600 if daily else 30)
                     error = e
-                    print(f"{name}: {'daily' if daily else 'per-minute'} limit, switching model", flush=True)
+                    print(f"{name}: {type(e).__name__}, switching model", flush=True)
             wait = min(resting.values()) - time.time()
             if wait > 60:  # every model is out for the day
                 break
             time.sleep(max(wait, 0) + 1)
+        if error is not None and getattr(error, "status_code", None) not in (402, 413, 429):
+            raise error  # not a limit: report what really went wrong
         raise RuntimeError("429: every model is at its limit" + (" per day" if min(resting.values()) - time.time() > 60 else ""))
 
     return RunnableLambda(call)

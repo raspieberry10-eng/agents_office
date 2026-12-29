@@ -5,7 +5,7 @@ from langchain_core.exceptions import OutputParserException
 from langchain_core.output_parsers import JsonOutputParser
 from langchain_core.runnables import RunnableLambda, RunnableParallel, RunnablePassthrough
 
-from . import db
+from . import db, errors
 from .agents import make_agent
 from .config import HEADS, SPECIALISTS
 
@@ -40,7 +40,18 @@ def build_office(emit, run_id):
         """One agent does one task; its status is recorded and shown."""
         emit({"id": step_id, "status": "start"})
         db.set_task(run_id, step_id, "IN_PROGRESS")
-        answer = agent.invoke({"task": task})
+        answer = None
+        for attempt in (1, 2):
+            try:
+                answer = agent.invoke({"task": task})
+                break
+            except Exception as e:
+                errors.record(f"{step_id} (attempt {attempt})", e)
+                if errors.fatal(e):
+                    raise
+                db.log(run_id, step_id, "error", e)
+        if answer is None:  # carry on without this one
+            answer, finished = "needs input: this agent could not answer because of an error", "FAILED"
         out = show(answer) if show else answer
         db.set_task(run_id, step_id, finished, result=str(out))
         emit({"id": step_id, "status": "done", "out": out})
@@ -128,9 +139,13 @@ def build_office(emit, run_id):
             if not can_message(sender, receiver) or not question:
                 db.log(run_id, sender, "message blocked", f"to {receiver}")
                 continue
-            reply = make_agent(HEADS[receiver]).invoke(
-                {"task": f"Overall goal: {state['objective']}\nYour department answer: "
-                         f"{state['departments'][receiver]['answer']}\nThe {sender} asks: {question}"})
+            try:
+                reply = make_agent(HEADS[receiver]).invoke(
+                    {"task": f"Overall goal: {state['objective']}\nYour department answer: "
+                             f"{state['departments'][receiver]['answer']}\nThe {sender} asks: {question}"})
+            except Exception as e:
+                errors.record(f"message {sender} to {receiver}", e)
+                continue
             db.query("INSERT INTO messages VALUES (?,?,?,?,?,?)", run_id, sender, receiver, question, reply, db.now())
             db.log(run_id, sender, "message to " + receiver, question)
             emit({"type": "message", "from": sender, "to": receiver, "question": question, "reply": reply})

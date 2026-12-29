@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock
 
-from . import auth, cloud, config, db, site, tools, workflow
+from . import auth, cloud, config, db, errors, site, tools, workflow
 
 STATIC = Path(__file__).parent / "static"
 FILES = {  # only these files can be requested
@@ -23,7 +23,7 @@ def friendly(error):
             else "Groq free limit reached. Wait a minute and try again.")
 
 
-def approve(body):
+def approve(body, say=None):
     """The Owner approves or rejects one tool. Only an approved tool runs, and only once."""
     run_id, tool = int(body.get("run_id", 0)), str(body.get("tool", ""))
     if tool not in tools.TOOLS:
@@ -44,7 +44,7 @@ def approve(body):
     report = saved[0]["report"] if saved else str(body.get("report", ""))[:3000]
     record("APPROVED")
     try:
-        out = tools.run_tool(tool, goal, report, run_id)
+        out = tools.run_tool(tool, goal, report, run_id, **({"say": say} if say else {}))
     except Exception:
         record("FAILED")
         raise
@@ -127,12 +127,33 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/run":
             return self._run()
         if self.path == "/api/approve":
-            try:
-                result = approve(self._body())
-            except Exception as e:
-                result = {"error": friendly(e)}
-            return self._send(json.dumps(result), "application/json")
+            return self._approve()
         self._send("Not found", "text/plain", 404)
+
+    def _approve(self):
+        """Do the approved work, sending one JSON line per step, then the result."""
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+
+        def send(event):
+            try:
+                self.wfile.write((json.dumps(event) + "\n").encode())
+                self.wfile.flush()
+            except OSError:  # the page was closed: still finish the job
+                pass
+
+        def say(message, code=""):
+            print(message, flush=True)
+            send({"log": message, "code": code})
+
+        try:
+            result = approve(self._body(), say)
+        except Exception as e:
+            errors.record("approval", e)
+            result = {"error": friendly(e)}
+        send({"result": result})
 
     def _run(self):
         """Run the office chain, sending one JSON line per event so the page updates live."""
@@ -158,6 +179,7 @@ class Handler(BaseHTTPRequestHandler):
             cloud.save(run_id)
             emit({"type": "approvals", "items": tools.proposals()})
         except Exception as e:
+            errors.record("run", e)
             if run_id:
                 db.query("UPDATE runs SET status='FAILED' WHERE id=?", run_id)
                 db.query("UPDATE tasks SET status='FAILED' WHERE run_id=? AND status='IN_PROGRESS'", run_id)

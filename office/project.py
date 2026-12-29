@@ -5,14 +5,16 @@ token only skips that step; the files are always saved on this computer.
 """
 import base64
 import hashlib
+import html
 import json
 import os
 import re
 import secrets
 import time
+import urllib.error
 import urllib.request
 
-from . import cloud, site
+from . import cloud, errors, site
 
 PAGES = {  # file -> what belongs on it
     "index.html": "the home page: a hero, the main offer and links to the other pages",
@@ -43,30 +45,85 @@ def page_problems(name, page):
     return found
 
 
-def write_files(developer, goal, report):
+def quiet(message, code=""):
+    pass
+
+
+def make_file(developer, reviewer, name, task, read, check, say=quiet, fallback=None):
+    """The Developer agent writes one file. If it fails, the QA agent says how to fix it and it is written again."""
+    advice = ""
+    for attempt in range(1, 5):
+        try:
+            text = read(developer.invoke({"task": task + advice}))
+        except Exception as e:
+            errors.record(f"writing {name} (attempt {attempt})", e)
+            if errors.fatal(e) or attempt == 4:  # no agent can fix a wrong key or an empty limit
+                if fallback is None:
+                    raise
+                say(f"{name}: the AI models cannot answer ({str(e)[:100]}). Using a ready-made simple version.")
+                return fallback
+            say(f"Error while writing {name} ({str(e)[:100]}). The Developer agent is trying again...")
+            time.sleep(5)
+            continue
+        found = check(text) if text else ["the file was cut off or missing"]
+        if not found:
+            return text
+        problem = "; ".join(found)
+        say(f"QA agent found a problem in {name}: {problem}")
+        try:
+            tip = reviewer.invoke({"task": f"The file {name} failed these checks: {problem}. "
+                                           "Tell the developer in one or two sentences how to fix it."})
+        except Exception:
+            tip = "Fix exactly these problems."
+        say(f"QA agent -> Developer agent: {tip[:300]}")
+        advice = f"\nYour last {name} failed these checks: {problem}. QA says: {tip}"
+    if fallback is None:
+        raise RuntimeError(f"the agents could not fix {name} ({'; '.join(found)}), please approve again")
+    say(f"The agents could not fix {name}. Using a ready-made simple version.")
+    return fallback
+
+
+PLAIN_CSS = ("body{font-family:system-ui,sans-serif;margin:0;color:#222;line-height:1.6}header,main{max-width:760px;"
+             "margin:0 auto;padding:20px}nav a{margin-right:14px}input,textarea,button{font:inherit;padding:8px;"
+             "margin:6px 0;display:block;width:100%;box-sizing:border-box}")
+
+
+def plain_page(name, goal):
+    """A small page that always passes the checks, used only when the agents could not write one."""
+    title = html.escape(goal)
+    menu = "".join(f'<a href="{p}">{p[:-5].replace("index", "home").title()}</a>' for p in PAGES)
+    body = f"<p>{html.escape(name[:-5].title())} details: needs input.</p>"
+    if name == "contact.html":
+        body = ('<form><input name="name" placeholder="Your name" required><input name="phone" placeholder="Phone" '
+                'required><textarea name="message" placeholder="Your order or message"></textarea>'
+                '<button type="submit">Send</button></form>')
+    return (f'<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" '
+            f'content="width=device-width, initial-scale=1"><title>{title}</title><link rel="stylesheet" '
+            f'href="style.css"></head><body><header><h1>{title}</h1><nav>{menu}</nav></header><main>{body}</main></body></html>')
+
+
+def write_files(developer, reviewer, goal, report, say=quiet):
     """The Developer agent writes the style sheet, then each page to match it."""
     about = f"Goal: {goal}\nCompany report:\n{report}"
-    css = _code(developer.invoke({"task": f"{about}\nWrite only the file style.css: a good looking, mobile "
-                                          "friendly design with a header menu, hero, cards, table, form and footer."}))
-    if "{" not in css or css.count("{") != css.count("}"):
-        raise RuntimeError("the style sheet came back incomplete, please approve again")
+    say("Writing style.css (colors and design)...")
+    css = make_file(developer, reviewer, "style.css",
+                    f"{about}\nWrite only the file style.css: a good looking, mobile friendly design with a header "
+                    "menu, hero, cards, table, form and footer.", _code,
+                    lambda text: [] if "{" in text and text.count("{") == text.count("}") else ["it is incomplete"], say,
+                    fallback=PLAIN_CSS)
+    say(f"Done: style.css ({len(css):,} characters)", css)
     files = {"style.css": css}
     menu = ", ".join(PAGES)
     for name, what in PAGES.items():
         task = (f"{about}\nThe site has these pages: {menu}. Every page has the same header menu linking to all "
                 f'of them and uses <link rel="stylesheet" href="style.css">. The style sheet:\n{css[:3000]}\n'
                 f"Write only the file {name}: {what}. Reply with the HTML only.")
-        found = ["the page was cut off or missing"]
-        for _ in range(3):  # write, check, send back what failed
-            page = _code(developer.invoke({"task": task}), "html")
-            if page:
-                found = page_problems(name, page)
-                if not found:
-                    break
-            task += f"\nYour last {name} failed these checks, fix them: {'; '.join(found)}"
-        if found:
-            raise RuntimeError(f"{name} failed its checks ({'; '.join(found)}), please approve again")
+        say(f"Writing {name}: {what}...")
+        page = make_file(developer, reviewer, name, task, lambda answer: _code(answer, "html"),
+                         lambda text, name=name: page_problems(name, text), say,
+                         fallback=plain_page(name, goal))
         files[name] = page
+        say(f"Done: {name} ({len(page):,} characters), checks passed", page)
     return files
 
 
@@ -147,8 +204,19 @@ def _api(url, token, body=None, method=None):
     request = urllib.request.Request(url, None if body is None else json.dumps(body).encode(),
                                      {"Authorization": f"Bearer {token}", "Content-Type": "application/json",
                                       "User-Agent": "agentic-office", "Accept": "application/json"}, method=method)
-    with urllib.request.urlopen(request, timeout=60) as reply:
-        return json.load(reply)
+    for attempt in range(1, 4):  # network trouble and busy servers usually pass
+        try:
+            with urllib.request.urlopen(request, timeout=60) as reply:
+                return json.load(reply)
+        except urllib.error.HTTPError as e:
+            if e.code < 500 and e.code != 409 or attempt == 3:
+                if e.code in (401, 403):
+                    raise RuntimeError("the token was refused: put a new one in the .env file") from e
+                raise
+        except (urllib.error.URLError, TimeoutError):
+            if attempt == 3:
+                raise
+        time.sleep(3 * attempt)
 
 
 def push_to_github(name, goal, files, token):
@@ -177,18 +245,20 @@ def deploy_to_vercel(name, files, token):
     raise RuntimeError("Vercel is still deploying, check the Vercel dashboard")
 
 
-def build(developer, goal, report, run_id, sites_folder):
-    files = write_files(developer, goal, report)
+def build(developer, reviewer, goal, report, run_id, sites_folder, say=quiet):
+    files = write_files(developer, reviewer, goal, report, say)
     name = f"office-run-{int(run_id)}-{secrets.token_hex(3)}"
     checks, notes = ["4 pages and a style sheet", "links between pages work"], []
     password = None
     if cloud.enabled():
+        say("Connecting the order form and admin page to the database...")
         try:
             password = connect_database(files, goal, name)
             checks.append("contact form and admin page connected to the database")
         except Exception as e:
             notes.append(f"Database not connected: {str(e)[:150]}")
     files["README.md"] = f"# {goal}\n\nBuilt by the Developer agent of Agentic Office. Check it before real use.\n"
+    say("Saving the files on this computer...")
     folder = sites_folder / name
     folder.mkdir(parents=True, exist_ok=True)
     for path, text in files.items():
@@ -202,8 +272,12 @@ def build(developer, goal, report, run_id, sites_folder):
         if not token:
             notes.append(f"{label} skipped: add {variable} to the .env file")
             continue
+        say(f"{'Creating the repository and pushing the code to' if key == 'repo' else 'Deploying to'} {label}...")
         try:
             out[key] = step(name, goal, files, token) if key == "repo" else step(name, files, token)
         except Exception as e:
             notes.append(f"{label} failed: {str(e)[:150]}")
+            say(f"{label} failed: {str(e)[:150]}")
+        else:
+            say(f"Done: {label} {out[key]}")
     return out

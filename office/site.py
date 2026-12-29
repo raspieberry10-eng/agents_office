@@ -1,11 +1,9 @@
-"""What happens to a page the Developer agent wrote: check it, connect its forms, publish it, test it."""
+"""Pages the Developer agent wrote: checks, the script that saves their forms, and their saved orders."""
 import json
 import re
-import secrets
 import shutil
 import subprocess
 import tempfile
-import urllib.request
 from pathlib import Path
 
 from . import cloud
@@ -65,26 +63,6 @@ def problems(page):
 def add_to_body(page, extra):
     at = page.lower().rfind("</body>")
     return page + extra if at < 0 else page[:at] + extra + page[at:]
-
-
-def _status(url, data=None):
-    body = None if data is None else json.dumps(data).encode()
-    with urllib.request.urlopen(urllib.request.Request(url, body), timeout=20) as reply:
-        return reply.status
-
-
-def publish(goal, page, run_id):
-    """Put the page online and test the live link. Returns (link, slug, passed checks)."""
-    slug = f"run-{int(run_id)}-{secrets.token_hex(3)}"
-    cloud._call("mutation", "sites:publish", {"slug": slug, "goal": goal[:300], "html": add_to_body(page, SAVE_FORMS)})
-    base = cloud._settings()[0].replace(".convex.cloud", ".convex.site")
-    link = f"{base}/site/{slug}"
-    if _status(link) != 200:
-        raise RuntimeError("the published page did not open")
-    _status(f"{base}/submit/{slug}", {"_office_test": "yes"})
-    if not cloud._call("mutation", "sites:removeTests", {"slug": slug}):
-        raise RuntimeError("the form's test entry did not reach the database")
-    return link, slug, ["the live page opens", "a test form entry was saved in the database"]
 
 
 def sites():

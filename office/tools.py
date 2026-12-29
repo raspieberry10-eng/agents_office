@@ -1,22 +1,20 @@
 """The tools that produce real files. They run only after the Owner approves.
 
 Four agents each write one section of a single Markdown file, and each may write only its own section.
-The Developer agent can also write a one-page website, saved as sites/run-<id>/index.html. When Convex is
-set up, the approved page is also published online and its forms are saved in the database (see site.py).
+The Developer agent can also build a full project of several pages (see project.py).
 """
 import os
 import re
 from pathlib import Path
 
-from . import cloud, project, site
+from . import errors, project
 from .agents import make_agent
 from .config import SPECIALISTS
 
 FILE = "office-results.md"
 TOOL = "results_file"
-WEBSITE = "website"
 PROJECT = "project"
-TOOLS = (TOOL, WEBSITE, PROJECT)
+TOOLS = (TOOL, PROJECT)
 # Vercel can only write to /tmp
 SITES = Path("/tmp/sites") if os.getenv("VERCEL") else Path(__file__).parent.parent / "sites"
 
@@ -40,12 +38,12 @@ def check_permission(agent_id, section):
 
 
 def proposals():
+    """What the Owner can approve. A full project takes longer than Vercel allows, so it is laptop only."""
     writers = ", ".join(SPECIALISTS[aid][0] for aid, _, _ in SECTIONS.values())
-    return [{"tool": TOOL, "title": "Project plan, budget, web page and launch post", "file": FILE, "agent": writers},
-            {"tool": WEBSITE, "title": "Build the website and publish it online (public link)", "file": "index.html",
-             "agent": SPECIALISTS["DEV"][0]},
+    found = [{"tool": TOOL, "title": "Project plan, budget, web page and launch post", "file": FILE, "agent": writers},
             {"tool": PROJECT, "title": "Build a full project: several pages, GitHub repo and Vercel deploy",
              "file": "4 pages", "agent": SPECIALISTS["DEV"][0]}]
+    return found[:1] if os.getenv("VERCEL") else found
 
 
 def write_section(section, goal, report):
@@ -60,59 +58,31 @@ def write_section(section, goal, report):
     return f"## {title}\n\n*Written by the {name}*\n\n{text}"
 
 
-def extract_page(answer):
-    """The HTML page inside a model's answer, or None if it is missing or cut off."""
-    found = re.search(r"(<!doctype html.*?</html>|<html.*?</html>)", answer, flags=re.S | re.I)
-    return found.group(1) if found else None
-
-
-def build_website(goal, report, run_id):
-    name, _, _ = SPECIALISTS["DEV"]
-    developer = make_agent(name, (
-        "Write a complete, good looking, mobile friendly one-page website for the goal. Put all CSS and "
-        "JavaScript inside the file and use no external links or images. Include a header, a section about "
-        "what is offered and one order or contact <form> with named fields and a submit button. Do not write "
-        "code that sends the form: that is added for you. Never ask for passwords or card details. Reply with "
-        "the HTML file only, from <!DOCTYPE html> to </html>."), coding=True)
-    task = f"Goal: {goal}\nCompany report:\n{report}"
-    page, found = None, ["the page was cut off or missing"]
-    for _ in range(3):  # write, check, and send it back with what failed
-        answer = extract_page(developer.invoke({"task": task}))
-        if answer:
-            page, found = answer, site.problems(answer)
-            if not found:
-                break
-        task = (f"Goal: {goal}\nCompany report:\n{report}\nYour last page failed these checks, fix them: "
-                f"{'; '.join(found)}")
-    if found:
-        raise RuntimeError("the website failed its checks (" + "; ".join(found) + "), please approve again")
-    folder = SITES / f"run-{int(run_id)}"
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / "index.html").write_text(page, encoding="utf-8")
-    out = {"file": "index.html", "content": page, "folder": str(folder),
-           "checks": ["complete page with an order form", "no external files"]}
-    if cloud.enabled():
-        try:
-            out["link"], out["site"], live = site.publish(goal, page, run_id)
-            out["checks"] += live
-        except Exception as e:  # the file is still there to download
-            out["publish_error"] = str(e)[:200]
-    return out
-
-
-def build_project(goal, report, run_id):
+def build_project(goal, report, run_id, say):
     developer = make_agent(SPECIALISTS["DEV"][0], "Write exactly the one file you are asked for, complete, "
                            "with no explanation. " + project.BRIEF, coding=True)
-    return project.build(developer, goal, report, run_id, SITES)
+    reviewer = make_agent(SPECIALISTS["QA"][0], "Answer in one or two short sentences.")
+    return project.build(developer, reviewer, goal, report, run_id, SITES, say)
 
 
-def run_tool(tool, goal, report, run_id=0):
+def run_tool(tool, goal, report, run_id=0, say=project.quiet):
     if tool == PROJECT:
-        return build_project(goal, report, run_id)
-    if tool == WEBSITE:
-        return build_website(goal, report, run_id)
+        return build_project(goal, report, run_id, say)
     if tool != TOOL:
         raise ValueError("unknown tool")
     parts = [f"# {goal}", f"## CEO report\n\n{report}"]
-    parts += [write_section(section, goal, report) for section in SECTIONS]
+    for section, (aid, title, _) in SECTIONS.items():
+        say(f"{SPECIALISTS[aid][0]} is writing: {title}...")
+        for attempt in range(1, 4):
+            try:
+                parts.append(write_section(section, goal, report))
+                break
+            except Exception as e:
+                errors.record(f"section {title} (attempt {attempt})", e)
+                if errors.fatal(e) or attempt == 3:  # finish the file anyway
+                    parts.append(f"## {title}\n\nThis section could not be written: {str(e)[:150]}")
+                    say(f"{title} could not be written, carrying on with the rest.")
+                    break
+                say(f"Error ({str(e)[:100]}). {SPECIALISTS[aid][0]} is trying again...")
+        say(f"Done: {title}", parts[-1])
     return {"file": FILE, "content": "\n\n".join(parts) + "\n"}
