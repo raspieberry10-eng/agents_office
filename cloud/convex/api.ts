@@ -4,6 +4,7 @@
 import { internalMutation, internalQuery, MutationCtx, QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
+import { confirm, EMAIL } from "./confirm";
 
 const MAX_ROWS = 200;
 type Field = { name: string; label: string; type: string; required?: boolean; options?: string[]; from?: string };
@@ -34,6 +35,7 @@ function clean(collection: Collection, input: unknown): { data: Record<string, s
     }
     if (field.type === "number" && !Number.isFinite(Number(value))) return { error: `${field.label} must be a number.` };
     if (field.type === "date" && !/^\d{4}-\d{2}-\d{2}$/.test(value)) return { error: `${field.label} must be a date.` };
+    if (field.type === "email" && !EMAIL.test(value)) return { error: `${field.label} is not a valid email.` };
     if (field.type === "choice" && !field.options?.includes(value)) return { error: `${field.label}: pick a listed option.` };
     data[field.name] = value;
   }
@@ -67,10 +69,21 @@ export const submit = internalMutation({
     }
     const result = clean(collection, input);
     if ("error" in result) return { status: 400, error: result.error };
-    if ((await rows(ctx, args.slug, collection.name)).length >= MAX_ROWS) return { status: 403, error: "Not accepted." };
+    const taken = await rows(ctx, args.slug, collection.name);
+    if (taken.length >= MAX_ROWS) return { status: 403, error: "Not accepted." };
+    // a booking blocks its time: the same date and time (and the same doctor, table, car...) cannot be booked twice
+    const date = collection.fields.find((f) => f.type === "date");
+    const time = collection.fields.find((f) => f.type === "time");
+    const same = [date, time, ...collection.fields.filter((f) => f.type === "ref")].map((f) => f?.name ?? "");
+    const booking = same.length > 2 || /appoint|book|reserv/.test(collection.name);
+    if (date && time && booking && taken.some((r) => r.status !== "cancelled" &&
+        same.every((name) => JSON.parse(r.data)[name] === result.data[name]))) {
+      return { status: 409, error: "That time is already booked. Please choose another." };
+    }
     const data = JSON.stringify(result.data);
     await ctx.db.insert("records", { slug: args.slug, collection: collection.name, data });
     await ctx.scheduler.runAfter(0, internal.email.notify, { slug: args.slug, what: collection.label, data });
+    await confirm(ctx, collection.label, result.data);
     return { status: 200 };
   },
 });

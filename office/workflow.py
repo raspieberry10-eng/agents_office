@@ -5,7 +5,7 @@ from langchain_core.exceptions import OutputParserException
 from langchain_core.output_parsers import JsonOutputParser
 from langchain_core.runnables import RunnableLambda, RunnableParallel, RunnablePassthrough
 
-from . import db, errors, research
+from . import cloud, db, errors, research
 from .agents import make_agent
 from .config import HEADS, SPECIALISTS
 
@@ -31,6 +31,20 @@ def specialist_task(objective, task, job, teammates, feedback=""):
             f"Already covered by teammates (never repeat or reword any of it):\n{teammates}\n\n"
             f"Now write ONLY your own part, about {job}. Give new points that are specific to "
             f"your job and to this goal.{feedback}")
+
+
+def memory(objective):
+    """The last few goals of this office, so it can build on what it did before. Empty if History was cleared."""
+    try:
+        goals = [r["goal"] for r in cloud.history()["runs"] if r["goal"] != objective]
+    except Exception as e:
+        errors.record("memory", e)
+        return ""
+    goals = list(dict.fromkeys(goals))[:5]
+    if not goals:
+        return ""
+    return ("\nEarlier goals of this office (background only, the new objective comes first): "
+            + "; ".join(g[:120] for g in goals))
 
 
 def build_office(emit, run_id):
@@ -67,7 +81,8 @@ def build_office(emit, run_id):
             tasks = parse_json(answer)
             return {role: str(tasks.get(role, state["objective"])) for role in HEADS}
 
-        tasks = to_tasks(work("PLAN", ceo, f"Objective: {state['objective']}", show=to_tasks))
+        tasks = to_tasks(work("PLAN", ceo, f"Objective: {state['objective']}{memory(state['objective'])}",
+                              show=to_tasks))
         for role in HEADS:
             db.set_task(run_id, role, "ASSIGNED")
         for sid in SPECIALISTS:

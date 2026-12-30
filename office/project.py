@@ -38,10 +38,12 @@ def _code(answer, start=None):
     return text
 
 
-def page_problems(name, page):
-    found = [p for p in site.problems(page) if name == "contact.html" or "<form" not in p]
+def page_problems(name, page, existing=(), need_form=None):
+    if need_form is None:
+        need_form = name == "contact.html"
+    found = [p for p in site.problems(page) if need_form or ("form" not in p and "button" not in p)]
     for link in re.findall(r"<a\b[^>]*\bhref=[\"']([^\"'#:?]+\.html)", page, re.I):
-        if link.lstrip("./") not in PAGES:
+        if link.lstrip("./") not in PAGES and link.lstrip("./") not in existing:
             found.append(f"it links to {link}, which does not exist")
     if "style.css" not in page:
         found.append('it does not use <link rel="stylesheet" href="style.css">')
@@ -316,7 +318,13 @@ def design_backend(developer, reviewer, goal, say=quiet):
     return design
 
 
-def build(developer, reviewer, goal, report, run_id, sites_folder, say=quiet, limit=None, own=False):
+def build(developer, reviewer, goal, report, run_id, sites_folder, say=quiet, limit=None, own=False, team=""):
+    brief = goal  # what the backend and products are designed from
+    if team:
+        names = ", ".join(line.split(":")[0] for line in team.splitlines() if ":" in line)
+        say(f"Developer agent is using the team's notes: {names}", team)
+        brief = f"{goal}\nNotes of the team, follow their plan:\n{team[:1800]}"
+        report = f"{report}\nNotes of the team, follow their plan:\n{team[:1800]}"
     files = write_files(developer, reviewer, goal, report, say, limit)
     name = f"office-run-{int(run_id)}-{secrets.token_hex(3)}"
     checks, notes = ["4 pages and a style sheet", "links between pages work"], []
@@ -324,14 +332,14 @@ def build(developer, reviewer, goal, report, run_id, sites_folder, say=quiet, li
     if own:  # this project gets its own data and APIs; without the database there is nothing to build
         if not cloud.enabled():
             raise RuntimeError("the database is not connected: set CONVEX_URL and OFFICE_SECRET")
-        design = design_backend(developer, reviewer, goal, say)
+        design = design_backend(developer, reviewer, brief, say)
         say("Creating the database and APIs...")
         password = backend.connect(files, goal, name, design, with_style)
         checks.append(f"own backend: {', '.join(c['name'] for c in design['collections'])}")
     elif cloud.enabled():
         say("Connecting the order form and admin page to the database...")
         try:
-            products = starter_products(developer, reviewer, goal, say)
+            products = starter_products(developer, reviewer, brief, say)
             password = connect_database(files, goal, name, products)
             checks.append(f"shop with cart ({len(products)} products), contact form and admin panel connected to the database")
         except Exception as e:

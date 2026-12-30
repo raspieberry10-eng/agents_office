@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock
 
-from . import auth, cloud, config, db, errors, mail, site, tools, workflow
+from . import auth, cloud, config, db, edit, errors, mail, site, tools, workflow
 
 STATIC = Path(__file__).parent / "static"
 FILES = {  # only these files can be requested
@@ -21,6 +21,16 @@ def friendly(error):
         return msg
     return ("Every model has used its free daily limit. Try again later." if "per day" in msg
             else "Groq free limit reached. Wait a minute and try again.")
+
+
+# whose notes the Developer agent builds from
+BUILDERS = ("ARCH", "DB", "DEV", "WRITER", "BRAND", "SEO", "RESEARCH", "COMP", "BA")
+
+
+def team_notes(run_id):
+    rows = db.query("SELECT agent, result FROM tasks WHERE run_id=? AND status='COMPLETED'", run_id)
+    return "\n".join(f"{config.SPECIALISTS[r['agent']][0]}: {str(r['result'])[:260]}"
+                     for r in rows if r["agent"] in BUILDERS)
 
 
 def approve(body, say=None):
@@ -42,9 +52,10 @@ def approve(body, say=None):
     saved = db.query("SELECT goal, report FROM runs WHERE id=?", run_id)  # empty on a fresh Vercel server
     goal = saved[0]["goal"] if saved else str(body.get("goal", ""))[:300]
     report = saved[0]["report"] if saved else str(body.get("report", ""))[:3000]
+    team = team_notes(run_id) or str(body.get("team", ""))[:2500]
     record("APPROVED")
     try:
-        out = tools.run_tool(tool, goal, report, run_id, **({"say": say} if say else {}))
+        out = tools.run_tool(tool, goal, report, run_id, team=team, **({"say": say} if say else {}))
     except Exception:
         record("FAILED")
         raise
@@ -52,6 +63,17 @@ def approve(body, say=None):
     if out.get("link"):  # the admin password is not mailed: it is shown on screen only
         mail.send(f"Your project is live: {goal}", f"Goal: {goal}\nWebsite: {out['link']}\nAdmin: {out['link']}/admin.html\n"
                   f"GitHub: {out.get('repo', 'not pushed')}\nThe admin password was shown on the screen.")
+    return {"status": "COMPLETED", **out}
+
+
+def change_site(body, say):
+    """The Owner asks for a change to a website that is live."""
+    slug, instruction = str(body.get("slug", "")), str(body.get("instruction", "")).strip()[:500]
+    if not instruction:
+        raise ValueError("write what should change")
+    developer, reviewer = tools.coders()
+    out = edit.change(slug, instruction, developer, reviewer, say)
+    db.log(0, "Owner", "changed " + slug, instruction)
     return {"status": "COMPLETED", **out}
 
 
@@ -144,11 +166,13 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/run":
             return self._run()
         if self.path == "/api/approve":
-            return self._approve()
+            return self._job("approval", approve)
+        if self.path == "/api/edit":
+            return self._job("change website", change_site)
         self._send("Not found", "text/plain", 404)
 
-    def _approve(self):
-        """Do the approved work, sending one JSON line per step, then the result."""
+    def _job(self, what, job):
+        """Do the Owner's job, sending one JSON line per step, then the result."""
         self.send_response(200)
         self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
@@ -169,9 +193,9 @@ class Handler(BaseHTTPRequestHandler):
             send({"log": message, "code": code})
 
         try:
-            result = approve(self._body(), say)
+            result = job(self._body(), say)
         except Exception as e:
-            errors.record("approval", e)
+            errors.record(what, e)
             result = {"error": friendly(e)}
         send({"result": result})
 
@@ -197,7 +221,7 @@ class Handler(BaseHTTPRequestHandler):
             report = workflow.build_office(emit, run_id).invoke({"objective": objective})
             db.query("UPDATE runs SET status='APPROVAL_REQUIRED', report=? WHERE id=?", report, run_id)
             cloud.save(run_id)
-            emit({"type": "approvals", "items": tools.proposals()})
+            emit({"type": "approvals", "items": tools.proposals(), "team": team_notes(run_id)[:2500]})
             mail.send(f"Report ready: {objective}", f"Goal: {objective}\n\n{report}\n\nOpen the office to approve.")
         except Exception as e:
             errors.record("run", e)

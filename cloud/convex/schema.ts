@@ -21,6 +21,7 @@ export default defineSchema({
   // adminKey is the SHA-256 of the password of a project's admin page
   sites: defineTable({ slug: v.string(), goal: v.string(), html: v.string(), adminKey: v.optional(v.string()), schema: v.optional(v.string()) }).index("by_slug", ["slug"]),
   // the rows of projects with their own design (see api.ts)
+  mails: defineTable({ to: v.string() }), // confirmations sent to visitors, to limit them
   records: defineTable({ slug: v.string(), collection: v.string(), data: v.string(), status: v.optional(v.string()) })
     .index("by_slug", ["slug", "collection"]),
   submissions: defineTable({ slug: v.string(), data: v.string(), status: v.optional(v.string()) }).index("by_slug", ["slug"]),

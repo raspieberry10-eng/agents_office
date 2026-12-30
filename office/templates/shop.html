@@ -17,6 +17,7 @@
 <form id="order">
 <input name="name" placeholder="Your name" required>
 <input name="phone" placeholder="Phone" required>
+<input name="email" type="email" placeholder="Email (for a confirmation)">
 <textarea name="address" placeholder="Delivery address" required></textarea>
 <button type="submit">Place order</button>
 <p id="note"></p>
@@ -69,6 +70,7 @@ document.getElementById("order").onsubmit = async function (event) {
   var form = event.target, note = document.getElementById("note");
   if (!chosen().length) { note.textContent = "Add a product to the cart first."; return; }
   var data = { name: form.elements.name.value.slice(0, 100), phone: form.elements.phone.value.slice(0, 40),
+    email: form.elements.email.value.slice(0, 120),
     address: form.elements.address.value.slice(0, 400),
     items: chosen().map(function (p) { return cart[p.id] + " x " + p.name; }).join(", ").slice(0, 2000),
     total: sum() ? "Rs " + sum() : "to be confirmed" };

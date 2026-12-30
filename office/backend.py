@@ -73,6 +73,9 @@ def clean_design(answer):
                          [f for f in fields if f["name"] != "name"]
             if not fields:
                 continue
+            if kind == "request" and not any(f["type"] == "email" for f in fields):
+                fields = [f for f in fields if f["name"] != "email"] + \
+                         [{"name": "email", "label": "Email (for a confirmation)", "type": "email", "required": False}]
             seed = []
             if kind == "catalog":
                 keys = {f["name"] for f in fields if f["type"] in ("text", "textarea")}

@@ -193,3 +193,5 @@ border-left:1px solid var(--line);box-shadow:-20px 0 50px rgba(0,0,0,.45);paddin
 .joblog{flex-basis:100%;margin:10px 0;padding:0;list-style:none;font-size:13px}.joblog li{padding:4px 0;border-bottom:1px solid #2a3344}.joblog time{opacity:.6;margin-right:8px}.joblog pre{max-height:220px;overflow:auto;white-space:pre-wrap}
 #history .clear{margin-top:14px;width:100%;padding:9px;border-radius:8px;border:1px solid #c0392b;background:transparent;color:#c0392b;font:inherit;font-weight:600;cursor:pointer}
 #history .clear:hover{background:#c0392b;color:#fff}
+.change textarea{width:100%;box-sizing:border-box;margin:10px 0 6px;min-height:64px;padding:8px;border-radius:8px;border:1px solid var(--mut);background:transparent;color:inherit;font:inherit}
+.change button{padding:6px 16px;border-radius:8px;border:1px solid var(--a);background:transparent;color:inherit;font:inherit;cursor:pointer}

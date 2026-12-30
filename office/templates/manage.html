@@ -5,7 +5,7 @@
 <meta name="robots" content="noindex">
 <title>Admin panel</title>
 <link rel="stylesheet" href="style.css">
-<style>li button{padding:5px 14px;margin:4px 8px 0 0;box-shadow:none}li select{width:auto;display:inline-block;margin:8px 8px 0 0}</style>
+<style>li button{padding:5px 14px;margin:4px 8px 0 0;box-shadow:none}li select{width:auto;display:inline-block;margin:8px 8px 0 0}.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}.cal div{background:#fff;border:1px solid #ddd;border-radius:8px;min-height:54px;padding:4px 8px;cursor:pointer}.cal div.busy{background:#fde8c8;border-color:#d97706}.cal small{display:block}.calhead button{padding:4px 14px}</style>
 </head>
 <body>
 <header><h1>Admin panel</h1><nav><a href="app.html">Open the app</a></nav></header>
@@ -56,6 +56,31 @@ function input(form, field, value) {
   el.required = !!field.required;
   el.value = value || "";
 }
+var month = new Date(), picked = "";
+function calendar(panel, c, field) {
+  var rows = data.records[c.name].filter(function (r) { return r.status !== "cancelled" && r.data[field]; });
+  var year = month.getFullYear(), m = month.getMonth(), pad = function (n) { return String(n).padStart(2, "0"); };
+  var head = add(panel, "p", "", "calhead");
+  add(head, "button", "<").onclick = function () { month = new Date(year, m - 1, 1); show(); };
+  add(head, "strong", " " + month.toLocaleString([], { month: "long", year: "numeric" }) + " ");
+  add(head, "button", ">").onclick = function () { month = new Date(year, m + 1, 1); show(); };
+  var grid = add(panel, "div", "", "cal");
+  ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].forEach(function (d) { add(grid, "b", d); });
+  for (var i = (new Date(year, m, 1).getDay() + 6) % 7; i > 0; i--) add(grid, "span");
+  for (let day = 1; day <= new Date(year, m + 1, 0).getDate(); day++) {
+    let date = year + "-" + pad(m + 1) + "-" + pad(day);
+    let count = rows.filter(function (r) { return r.data[field] === date; }).length;
+    let cell = add(grid, "div", String(day), count ? "busy" : "");
+    if (count) add(cell, "small", count + " booked");
+    cell.onclick = function () { picked = date; show(); };
+  }
+  if (!picked) return;
+  add(panel, "h3", "On " + picked);
+  var list = add(panel, "ul"), found = rows.filter(function (r) { return r.data[field] === picked; });
+  found.sort(function (a, b) { return String(a.data.time).localeCompare(String(b.data.time)); });
+  found.forEach(function (r) { add(list, "li", Object.values(r.data).join(" | ")); });
+  if (!found.length) add(list, "li", "Nothing on this day.");
+}
 function show() {
   var panel = document.getElementById("panel");
   panel.textContent = "";
@@ -67,6 +92,8 @@ function show() {
   });
   data.collections.forEach(function (c) {
     add(panel, "h2", c.label);
+    var dated = c.kind === "request" && c.fields.find(function (f) { return f.type === "date"; });
+    if (dated) calendar(panel, c, dated.name);
     var list = add(panel, "ul");
     data.records[c.name].forEach(function (row) {
       var item = add(list, "li");

@@ -63,20 +63,25 @@ def write_section(section, goal, report):
     return f"## {title}\n\n*Written by the {name}*\n\n{text}"
 
 
-def build_project(goal, report, run_id, say, own=False):
+def coders():
+    """The Developer agent, and the QA agent that checks its work."""
     developer = make_agent(SPECIALISTS["DEV"][0], "Write exactly the one file you are asked for, complete, "
                            "with no explanation. " + project.BRIEF, coding=True, fast=bool(os.getenv("VERCEL")))
-    reviewer = make_agent(SPECIALISTS["QA"][0], "Answer in one or two short sentences.")
+    return developer, make_agent(SPECIALISTS["QA"][0], "Answer in one or two short sentences.")
+
+
+def build_project(goal, report, run_id, say, own=False, team=""):
+    developer, reviewer = coders()
     # Vercel stops a request after 300 seconds: leave time for the database, GitHub and the deploy
     limit = 200 if os.getenv("VERCEL") else None
-    return project.build(developer, reviewer, goal, report, run_id, SITES, say, limit, own)
+    return project.build(developer, reviewer, goal, report, run_id, SITES, say, limit, own, team)
 
 
-def run_tool(tool, goal, report, run_id=0, say=project.quiet):
+def run_tool(tool, goal, report, run_id=0, say=project.quiet, team=""):
     if tool == PROJECT:
-        return build_project(goal, report, run_id, say)
+        return build_project(goal, report, run_id, say, team=team)
     if tool == OWN:
-        return build_project(goal, report, run_id, say, own=True)
+        return build_project(goal, report, run_id, say, own=True, team=team)
     if tool != TOOL:
         raise ValueError("unknown tool")
     parts = [f"# {goal}", f"## CEO report\n\n{report}"]

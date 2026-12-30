@@ -116,7 +116,7 @@ function onExtra(e) {                // reviews, messages between departments, a
     $("talk").firstChild.insertAdjacentHTML("beforeend",
       `<div class="msg"><b>${e.from} &rarr; ${e.to}:</b> ${md(e.question)}<div class="reply">${bullets(e.reply)}</div></div>`);
   }
-  if (e.type === "approvals") showApprovals(e.items);
+  if (e.type === "approvals") { current.team = e.team; showApprovals(e.items); }
 }
 
 function showApprovals(items) {
@@ -131,8 +131,8 @@ function showApprovals(items) {
 }
 
 // the approved work arrives as one JSON line per step; show each at once, return the final result
-async function approveWithLog(body, out) {
-  const res = await fetch("/api/approve", { method: "POST", body: JSON.stringify(body) });
+async function approveWithLog(body, out, url = "/api/approve") {
+  const res = await fetch(url, { method: "POST", body: JSON.stringify(body) });
   if (res.status === 401) return location.replace("/login");
   out.innerHTML = `<ol class="joblog"></ol><div class="busy">Working ${thinking} <span></span></div>`;
   const log = out.querySelector(".joblog"), started = Date.now();
@@ -162,6 +162,25 @@ async function approveWithLog(body, out) {
   return result || { error: "the server stopped the job before it finished (time limit). Run it on your laptop." };
 }
 
+// "change this website": say what you want, the Developer agent edits the code and deploys it again
+function changeBox(slug, parent) {
+  const box = parent.appendChild(document.createElement("div"));
+  box.className = "change";
+  box.innerHTML = `<textarea placeholder="Change this website, e.g. add a line on the home page: free delivery in DHA"></textarea>
+    <button>Change and deploy</button><div></div>`;
+  const button = box.querySelector("button"), out = box.querySelector("div");
+  button.onclick = async () => {
+    const instruction = box.querySelector("textarea").value.trim();
+    if (!instruction) return;
+    button.disabled = true;
+    out.innerHTML = "Working " + thinking;
+    const res = await approveWithLog({ slug, instruction }, out, "/api/edit");
+    out.insertAdjacentHTML("beforeend", res.error ? `<p class="muted">Error: ${esc(res.error)}</p>`
+      : `<p>Done (${esc(res.changed.join(", "))}): <a href="${esc(res.link)}" target="_blank" rel="noopener">${esc(res.link)}</a></p>`);
+    button.disabled = false;
+  };
+}
+
 async function decide(el, decision) {
   const buttons = el.querySelectorAll("button"), out = el.querySelector(".out");
   buttons.forEach(b => b.disabled = true);
@@ -181,6 +200,7 @@ async function decide(el, decision) {
         ${res.link && res.admin_password ? `<p>Admin page: ${link(res.link + "/admin.html")}</p>` : ""}
         ${res.admin_password ? `<p>Admin password: <b>${esc(res.admin_password)}</b> (shown only now, save it)</p>` : ""}
         ${res.repo ? `<p>GitHub code: ${link(res.repo)}</p>` : ""}${notes}`;
+      if (res.link && res.repo) changeBox(res.repo.split("/").pop(), out);
       return;
     }
     const url = URL.createObjectURL(new Blob([res.content], { type: "text/plain" }));
@@ -203,7 +223,7 @@ async function toggleHistory() {
   box.innerHTML = `<div class="hhead"><h3>History</h3><button id="histClose" aria-label="Close">&times;</button></div>
     ${Array.isArray(sites) && sites.length ? `<h4>Websites</h4>${sites.map(s => `<div class="run site-row"><b>${esc(s.goal)}</b>
         <a href="${esc(s.link)}" target="_blank" rel="noopener">Open</a>
-        <button data-site="${esc(s.slug)}">Orders</button><button class="del" data-del="${esc(s.slug)}">Delete</button><ul></ul></div>`).join("")}` : ""}
+        <button data-site="${esc(s.slug)}">Orders</button><button data-change="${esc(s.slug)}">Change</button><button class="del" data-del="${esc(s.slug)}">Delete</button><ul></ul></div>`).join("")}` : ""}
     ${runs.length || activity.length ? '<button id="histClear" class="clear">Clear history</button>' : ""}
     <h4>Past runs</h4>${runs.map(r => `<details class="run"><summary><b>${esc(r.goal)}</b>
         <span class="pill ${r.status === "FAILED" ? "bad" : ""}">${nice(r.status)}</span>
@@ -221,6 +241,9 @@ async function toggleHistory() {
     box.hidden = true;
     toggleHistory();   // open it again, now empty
   };
+  box.querySelectorAll("[data-change]").forEach(b => b.onclick = () => {
+    if (!b.parentElement.querySelector(".change")) changeBox(b.dataset.change, b.parentElement);
+  });
   box.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
     const name = b.parentElement.querySelector("b").textContent;
     if (!confirm(`Delete "${name}" and its orders? This cannot be undone.`)) return;
