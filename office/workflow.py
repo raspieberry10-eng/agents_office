@@ -5,7 +5,7 @@ from langchain_core.exceptions import OutputParserException
 from langchain_core.output_parsers import JsonOutputParser
 from langchain_core.runnables import RunnableLambda, RunnableParallel, RunnablePassthrough
 
-from . import db, errors
+from . import db, errors, research
 from .agents import make_agent
 from .config import HEADS, SPECIALISTS
 
@@ -87,8 +87,10 @@ def build_office(emit, run_id):
             def ask_specialist(sid, feedback=""):
                 name, _, job = members[sid]
                 agent = make_agent(f"{name}, reporting to the {role} (your job: {job})")
-                notes[sid] = work(sid, agent, specialist_task(objective, task, job, all_notes(), feedback),
-                                  finished="UNDER_REVIEW")
+                found, sources = research.for_agent(sid, objective)
+                cite = (lambda text: f"{text}\nSources: {', '.join(sources)}") if sources else None
+                notes[sid] = work(sid, agent, specialist_task(objective, task, job, all_notes(), feedback) + found,
+                                  finished="UNDER_REVIEW", show=cite)
 
             for sid in members:
                 ask_specialist(sid)
