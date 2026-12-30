@@ -1,5 +1,6 @@
 import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { v } from "convex/values";
+import { internal } from "./_generated/api";
 import { check } from "./check";
 
 const MAX_PER_SITE = 200; // the forms are public, so what they can store is limited
@@ -82,6 +83,7 @@ export const submit = internalMutation({
       .take(MAX_PER_SITE);
     if (rows.length >= MAX_PER_SITE) return false;
     await ctx.db.insert("submissions", args);
+    await ctx.scheduler.runAfter(0, internal.email.notify, { slug: args.slug, what: "order", data: args.data });
     return true;
   },
 });

@@ -3,6 +3,7 @@
 // visitors; a "request" is sent by visitors and handled by the Owner.
 import { internalMutation, internalQuery, MutationCtx, QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
+import { internal } from "./_generated/api";
 
 const MAX_ROWS = 200;
 type Field = { name: string; label: string; type: string; required?: boolean; options?: string[]; from?: string };
@@ -67,7 +68,9 @@ export const submit = internalMutation({
     const result = clean(collection, input);
     if ("error" in result) return { status: 400, error: result.error };
     if ((await rows(ctx, args.slug, collection.name)).length >= MAX_ROWS) return { status: 403, error: "Not accepted." };
-    await ctx.db.insert("records", { slug: args.slug, collection: collection.name, data: JSON.stringify(result.data) });
+    const data = JSON.stringify(result.data);
+    await ctx.db.insert("records", { slug: args.slug, collection: collection.name, data });
+    await ctx.scheduler.runAfter(0, internal.email.notify, { slug: args.slug, what: collection.label, data });
     return { status: 200 };
   },
 });

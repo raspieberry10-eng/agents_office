@@ -10,6 +10,7 @@
 
 import type * as api_ from "../api.js";
 import type * as check from "../check.js";
+import type * as email from "../email.js";
 import type * as history from "../history.js";
 import type * as http from "../http.js";
 import type * as sites from "../sites.js";
@@ -23,6 +24,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   api: typeof api_;
   check: typeof check;
+  email: typeof email;
   history: typeof history;
   http: typeof http;
   sites: typeof sites;

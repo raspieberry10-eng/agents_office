@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock
 
-from . import auth, cloud, config, db, errors, site, tools, workflow
+from . import auth, cloud, config, db, errors, mail, site, tools, workflow
 
 STATIC = Path(__file__).parent / "static"
 FILES = {  # only these files can be requested
@@ -49,6 +49,9 @@ def approve(body, say=None):
         record("FAILED")
         raise
     record("COMPLETED", out["content"])
+    if out.get("link"):  # the admin password is not mailed: it is shown on screen only
+        mail.send(f"Your project is live: {goal}", f"Goal: {goal}\nWebsite: {out['link']}\nAdmin: {out['link']}/admin.html\n"
+                  f"GitHub: {out.get('repo', 'not pushed')}\nThe admin password was shown on the screen.")
     return {"status": "COMPLETED", **out}
 
 
@@ -195,6 +198,7 @@ class Handler(BaseHTTPRequestHandler):
             db.query("UPDATE runs SET status='APPROVAL_REQUIRED', report=? WHERE id=?", report, run_id)
             cloud.save(run_id)
             emit({"type": "approvals", "items": tools.proposals()})
+            mail.send(f"Report ready: {objective}", f"Goal: {objective}\n\n{report}\n\nOpen the office to approve.")
         except Exception as e:
             errors.record("run", e)
             if run_id:
