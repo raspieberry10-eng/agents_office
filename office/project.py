@@ -16,7 +16,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
-from . import backend, cloud, config, errors, site
+from . import backend, cloud, config, errors, selftest, site
 
 PAGES = {  # file -> what belongs on it
     "index.html": "the home page: a hero, the main offer and links to the other pages",
@@ -205,7 +205,13 @@ def write_files(developer, reviewer, goal, report, say=quiet, limit=None):
             return page
 
         jobs[name] = (one, plain_page(name, goal))
-    for name, page in in_time(jobs, left(), say).items():  # a safety net if a model still wrote it
+    pages = in_time(jobs, left(), say)
+    # a page that fell back to the ready-made one gets one more try while there is time
+    again = {n: jobs[n] for n, page in pages.items() if page == plain_page(n, goal)}
+    if again and (end is None or left() > 45):
+        say(f"Trying once more: {', '.join(again)}")
+        pages.update(in_time(again, left(), say))
+    for name, page in pages.items():  # a safety net if a model still wrote it
         files[name] = re.sub(r"needs input", "ask us", page, flags=re.I)
     return files
 
@@ -328,7 +334,8 @@ def design_backend(developer, reviewer, goal, say=quiet):
     return design
 
 
-def build(developer, reviewer, goal, report, run_id, sites_folder, say=quiet, limit=None, own=False, team=""):
+def build(developer, reviewer, goal, report, run_id, sites_folder, say=quiet, limit=None, own=False, team="", planner=None):
+    planner = planner or developer
     brief = goal  # what the backend and products are designed from
     if team:
         names = ", ".join(line.split(":")[0] for line in team.splitlines() if ":" in line)
@@ -342,19 +349,25 @@ def build(developer, reviewer, goal, report, run_id, sites_folder, say=quiet, li
     if own:  # this project gets its own data and APIs; without the database there is nothing to build
         if not cloud.enabled():
             raise RuntimeError("the database is not connected: set CONVEX_URL and OFFICE_SECRET")
-        design = design_backend(developer, reviewer, brief, say)
+        design = design_backend(planner, reviewer, brief, say)
         say("Creating the database and APIs...")
         password = backend.connect(files, goal, name, design, with_style)
         checks.append(f"own backend: {', '.join(c['name'] for c in design['collections'])}")
     elif cloud.enabled():
         say("Connecting the order form and admin page to the database...")
         try:
-            products = starter_products(developer, reviewer, brief, say)
+            products = starter_products(planner, reviewer, brief, say)
             password = connect_database(files, goal, name, products)
             checks.append(f"shop with cart ({len(products)} products), contact form and admin panel connected to the database")
         except Exception as e:
             notes.append(f"Database not connected: {str(e)[:150]}")
     files["README.md"] = f"# {goal}\n\nBuilt by the Developer agent of Agentic Office. Check it before real use.\n"
+    say("QA agent is testing the project before it goes live...")
+    passed, found = selftest.before(files)
+    for problem in found:
+        say(f"Test: {problem}")
+    say(f"Tests before going live: {passed} passed, {len(found)} repaired or noted")
+    checks.append(f"{passed} automatic tests before going live")
     say("Saving the files on this computer...")
     folder = sites_folder / name
     folder.mkdir(parents=True, exist_ok=True)
@@ -379,4 +392,13 @@ def build(developer, reviewer, goal, report, run_id, sites_folder, say=quiet, li
             say(f"{label} failed: {str(e)[:150]}")
         else:
             say(f"Done: {label} {out[key]}")
+    if out.get("link"):
+        say("QA agent is testing the live website and its APIs...")
+        base = cloud._settings()[0].replace(".convex.cloud", ".convex.site") if password else None
+        passed, found = selftest.live(out["link"], files, selftest.apis(base, name, design if own else None) if base else ())
+        out["tests"] = f"{passed} passed, {len(found)} failed"
+        say(f"Tests on the live website: {out['tests']}")
+        for problem in found:
+            notes.append(f"Test failed: {problem}")
+            say(f"Test failed: {problem}")
     return out

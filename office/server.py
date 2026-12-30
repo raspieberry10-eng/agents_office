@@ -77,6 +77,13 @@ def change_site(body, say):
     return {"status": "COMPLETED", **out}
 
 
+def undo_site(body, say):
+    slug = str(body.get("slug", ""))
+    out = edit.undo(slug, say)
+    db.log(0, "Owner", "undid a change on " + slug)
+    return {"status": "COMPLETED", **out}
+
+
 class Handler(BaseHTTPRequestHandler):
     def _send(self, data, ctype, status=200):
         if isinstance(data, str):
@@ -169,6 +176,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._job("approval", approve)
         if self.path == "/api/edit":
             return self._job("change website", change_site)
+        if self.path == "/api/undo":
+            return self._job("undo change", undo_site)
         self._send("Not found", "text/plain", 404)
 
     def _job(self, what, job):

@@ -1,6 +1,7 @@
 // Emails through Brevo: the Owner hears about every new order or booking, the visitor gets a short confirmation.
 import { internalAction } from "./_generated/server";
 import { v } from "convex/values";
+import { internal } from "./_generated/api";
 import { calendarLink } from "./confirm";
 
 async function send(to: string | undefined, subject: string, text: string) {
@@ -38,5 +39,15 @@ export const receipt = internalAction({
     await send(args.to, "We received your request",
       `Thank you. We received your request (${args.what.slice(0, 60)}) and will contact you.${more}\n\n` +
       "If you did not send it, you can ignore this email.");
+  },
+});
+
+export const daily = internalAction({
+  args: {},
+  handler: async (ctx) => {
+    const day: { total: number; websites: number; lines: string[] } = await ctx.runQuery(internal.summary.day, {});
+    if (!day.websites) return;
+    await send(undefined, `Daily summary: ${day.total} new order(s) or booking(s)`,
+      `Websites: ${day.websites}\nNew in the last 24 hours: ${day.total}\n\n${day.lines.join("\n") || "Nothing new today."}`);
   },
 });

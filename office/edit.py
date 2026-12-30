@@ -6,6 +6,7 @@ checked, pushed and deployed again. Shop, app and admin pages and every script s
 import base64
 import os
 import re
+import secrets
 
 from . import project
 
@@ -13,13 +14,13 @@ SLUG = re.compile(r"office-run-\d+-[0-9a-f]{6}")
 EDITABLE = ["style.css", *project.PAGES]
 
 
-def change(slug, instruction, developer, reviewer, say=project.quiet):
+def _repo(slug):
+    """The tokens, the repo's API address and its editable files with their version ids."""
     github, vercel = os.getenv("GITHUB_TOKEN"), os.getenv("VERCEL_TOKEN")
     if not (github and vercel):
         raise RuntimeError("changing a website needs GITHUB_TOKEN and VERCEL_TOKEN")
     if not SLUG.fullmatch(slug):
         raise ValueError("this website has no repository, so it cannot be changed")
-    say("Reading the code from GitHub...")
     owner = project._api("https://api.github.com/user", github)["login"]
     base = f"https://api.github.com/repos/{owner}/{slug}/contents"
     listed = [f for f in project._api(base, github) if f["type"] == "file" and f["name"].endswith((".html", ".css"))]
@@ -27,6 +28,44 @@ def change(slug, instruction, developer, reviewer, say=project.quiet):
     for item in listed:
         got = project._api(f"{base}/{item['name']}", github)
         files[item["name"]], shas[item["name"]] = base64.b64decode(got["content"]).decode(), got["sha"]
+    return github, vercel, owner, base, files, shas
+
+
+def _publish(slug, owner, base, github, vercel, files, shas, changed, message, say):
+    say("Pushing to GitHub...")
+    for name, text in changed.items():
+        project._api(f"{base}/{name}", github, {"message": message, "sha": shas[name],
+                     "content": base64.b64encode(text.encode()).decode()}, "PUT")
+    say("Deploying to Vercel again...")
+    link = project.deploy_to_vercel(slug, {**files, **changed}, vercel)
+    return {"link": link, "repo": f"https://github.com/{owner}/{slug}", "changed": list(changed)}
+
+
+def undo(slug, say=project.quiet):
+    """Put back what the last not yet undone change replaced, using the history in GitHub."""
+    say("Reading the history from GitHub...")
+    github, vercel, owner, base, files, shas = _repo(slug)
+    api = base.rsplit("/", 1)[0]
+    commits = project._api(f"{api}/commits?per_page=100", github)
+    marks = [(re.match(r"(Change|Undo) ([0-9a-f]{6})", c["commit"]["message"]), c) for c in commits]
+    undone = {m.group(2) for m, _ in marks if m and m.group(1) == "Undo"}
+    last = next((m.group(2) for m, _ in marks if m and m.group(1) == "Change" and m.group(2) not in undone), None)
+    if last is None:
+        raise ValueError("there is no change to undo")
+    restored = {}
+    for m, commit in marks:  # newest first, so the oldest version of each file is what stays
+        if m and m.group(1) == "Change" and m.group(2) == last:
+            before = commit["parents"][0]["sha"]
+            for item in project._api(f"{api}/commits/{commit['sha']}", github)["files"]:
+                got = project._api(f"{base}/{item['filename']}?ref={before}", github)
+                restored[item["filename"]] = base64.b64decode(got["content"]).decode()
+    say(f"Putting back: {', '.join(restored)}")
+    return _publish(slug, owner, base, github, vercel, files, shas, restored, f"Undo {last}", say)
+
+
+def change(slug, instruction, developer, reviewer, say=project.quiet):
+    say("Reading the code from GitHub...")
+    github, vercel, owner, base, files, shas = _repo(slug)
     editable = [n for n in EDITABLE if n in files]
 
     answer = developer.invoke({"task": f"The website has these files: {', '.join(editable)}. The Owner asks: "
@@ -59,10 +98,5 @@ def change(slug, instruction, developer, reviewer, say=project.quiet):
     if not changed:
         raise RuntimeError("nothing was changed, try saying it in another way")
 
-    say("Pushing the change to GitHub...")
-    for name, text in changed.items():
-        project._api(f"{base}/{name}", github, {"message": f"Change: {instruction[:60]}", "sha": shas[name],
-                     "content": base64.b64encode(text.encode()).decode()}, "PUT")
-    say("Deploying to Vercel again...")
-    link = project.deploy_to_vercel(slug, {**files, **changed}, vercel)
-    return {"link": link, "repo": f"https://github.com/{owner}/{slug}", "changed": list(changed)}
+    return _publish(slug, owner, base, github, vercel, files, shas, changed,
+                    f"Change {secrets.token_hex(3)}: {instruction[:60]}", say)

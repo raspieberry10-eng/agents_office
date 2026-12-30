@@ -11,10 +11,12 @@
 import type * as api_ from "../api.js";
 import type * as check from "../check.js";
 import type * as confirm from "../confirm.js";
+import type * as crons from "../crons.js";
 import type * as email from "../email.js";
 import type * as history from "../history.js";
 import type * as http from "../http.js";
 import type * as sites from "../sites.js";
+import type * as summary from "../summary.js";
 
 import type {
   ApiFromModules,
@@ -26,10 +28,12 @@ declare const fullApi: ApiFromModules<{
   api: typeof api_;
   check: typeof check;
   confirm: typeof confirm;
+  crons: typeof crons;
   email: typeof email;
   history: typeof history;
   http: typeof http;
   sites: typeof sites;
+  summary: typeof summary;
 }>;
 
 /**

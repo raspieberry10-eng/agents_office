@@ -167,18 +167,21 @@ function changeBox(slug, parent) {
   const box = parent.appendChild(document.createElement("div"));
   box.className = "change";
   box.innerHTML = `<textarea placeholder="Change this website, e.g. add a line on the home page: free delivery in DHA"></textarea>
-    <button>Change and deploy</button><div></div>`;
-  const button = box.querySelector("button"), out = box.querySelector("div");
-  button.onclick = async () => {
-    const instruction = box.querySelector("textarea").value.trim();
-    if (!instruction) return;
-    button.disabled = true;
+    <button>Change and deploy</button> <button class="undo">Undo last change</button><div></div>`;
+  const [button, undo] = box.querySelectorAll("button"), out = box.querySelector("div");
+  const work = async (url, instruction) => {
+    button.disabled = undo.disabled = true;
     out.innerHTML = "Working " + thinking;
-    const res = await approveWithLog({ slug, instruction }, out, "/api/edit");
+    const res = await approveWithLog({ slug, instruction }, out, url);
     out.insertAdjacentHTML("beforeend", res.error ? `<p class="muted">Error: ${esc(res.error)}</p>`
       : `<p>Done (${esc(res.changed.join(", "))}): <a href="${esc(res.link)}" target="_blank" rel="noopener">${esc(res.link)}</a></p>`);
-    button.disabled = false;
+    button.disabled = undo.disabled = false;
   };
+  button.onclick = () => {
+    const instruction = box.querySelector("textarea").value.trim();
+    if (instruction) work("/api/edit", instruction);
+  };
+  undo.onclick = () => { if (confirm("Undo the last change and deploy again?")) work("/api/undo"); };
 }
 
 async function decide(el, decision) {
@@ -199,7 +202,8 @@ async function decide(el, decision) {
         ${res.link && res.app ? `<p>App: ${link(res.link + "/app.html")}</p>` : ""}
         ${res.link && res.admin_password ? `<p>Admin page: ${link(res.link + "/admin.html")}</p>` : ""}
         ${res.admin_password ? `<p>Admin password: <b>${esc(res.admin_password)}</b> (shown only now, save it)</p>` : ""}
-        ${res.repo ? `<p>GitHub code: ${link(res.repo)}</p>` : ""}${notes}`;
+        ${res.repo ? `<p>GitHub code: ${link(res.repo)}</p>` : ""}
+        ${res.tests ? `<p>Automatic tests on the live website: <b>${esc(res.tests)}</b></p>` : ""}${notes}`;
       if (res.link && res.repo) changeBox(res.repo.split("/").pop(), out);
       return;
     }
