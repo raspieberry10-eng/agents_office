@@ -1,6 +1,7 @@
 """Automatic tests of a built project: before it goes live, and again on the live address."""
 import json
 import re
+import time
 import urllib.error
 import urllib.request
 
@@ -58,8 +59,16 @@ def live(link, files, checks=()):
     """Open every page on the live address and call the APIs. Returns (tests passed, problems)."""
     wanted = [(f"{link}/{name}", None, 200) for name in files if name.endswith((".html", ".css"))] + list(checks)
     passed, found = 0, []
+    # a new Vercel address can answer "not found" for some seconds after the deploy
+    for _ in range(10):
+        if not files or _status(f"{link}/index.html") == 200:
+            break
+        time.sleep(3)
     for url, body, right in wanted:
         got = _status(url, body)
+        if got != right:  # one more try before calling it a failure
+            time.sleep(3)
+            got = _status(url, body)
         if got == right:
             passed += 1
         else:
