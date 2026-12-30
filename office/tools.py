@@ -7,7 +7,7 @@ import os
 import re
 from pathlib import Path
 
-from . import errors, project
+from . import cloud, errors, project
 from .agents import make_agent
 from .config import SPECIALISTS
 
@@ -38,17 +38,25 @@ def check_permission(agent_id, section):
         raise PermissionError(f"{agent_id} is not allowed to write {section}")
 
 
-def proposals():
-    """What the Owner can approve. Online, a full project is kept in GitHub and Vercel, so both tokens are needed."""
-    writers = ", ".join(SPECIALISTS[aid][0] for aid, _, _ in SECTIONS.values())
-    found = [{"tool": TOOL, "title": "Project plan, budget, web page and launch post", "file": FILE, "agent": writers},
-            {"tool": PROJECT, "title": "Build a full project: several pages, GitHub repo and Vercel deploy",
-             "file": "4 pages", "agent": SPECIALISTS["DEV"][0]},
-            {"tool": OWN, "title": "Build a project with its own backend: database, APIs, admin panel, GitHub and Vercel",
-             "file": "full stack", "agent": SPECIALISTS["DEV"][0]}]
-    if os.getenv("VERCEL") and not (os.getenv("GITHUB_TOKEN") and os.getenv("VERCEL_TOKEN")):
-        return found[:1]
-    return found
+# which kind of project the goal asks for: booking words win, then selling words
+BOOKING = re.compile(r"\b(booking|bookings|appointments?|reservations?|reserve|rent|rental)\b|\bbook (a|an|your|the|online)\b", re.I)
+SELLING = re.compile(r"\b(shop|shopping|store|grocery|groceries|mart|sell|selling|buy|products?|cart|bakery|delivery|e-?commerce|dukaan)\b", re.I)
+
+
+def proposals(goal=""):
+    """The one thing the Owner approves. The goal decides which kind of project it is."""
+    developer = SPECIALISTS["DEV"][0]
+    online = os.getenv("VERCEL")
+    if online and not (os.getenv("GITHUB_TOKEN") and os.getenv("VERCEL_TOKEN")):  # a project could not be kept
+        writers = ", ".join(SPECIALISTS[aid][0] for aid, _, _ in SECTIONS.values())
+        return [{"tool": TOOL, "title": "Project plan, budget, web page and launch post", "file": FILE, "agent": writers}]
+    shop = bool(SELLING.search(goal)) and not BOOKING.search(goal)
+    if shop or not cloud.enabled():  # without the database only a website can be built
+        kind, tool = "website and online shop" if cloud.enabled() else "website", PROJECT
+    else:
+        kind, tool = "website with booking and request forms", OWN
+    return [{"tool": tool, "title": f"Build my project: {kind}, backend and database, admin panel, GitHub and Vercel" if cloud.enabled()
+             else "Build my project: website, GitHub and Vercel", "file": "live link", "agent": developer}]
 
 
 def write_section(section, goal, report):

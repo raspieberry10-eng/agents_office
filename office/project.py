@@ -262,6 +262,14 @@ def connect_database(files, goal, slug, products=()):
     for name in ("shop.html", "admin.html"):
         page = (TEMPLATES / name).read_text(encoding="utf-8")
         files[name] = page.replace("API_URL", json.dumps(base)).replace("SITE_SLUG", json.dumps(slug))
+    # the backend's endpoints, kept with the code in the repository
+    files["backend/API.md"] = "\n".join([
+        f"# APIs of this project\n\nBase address: {base}\n",
+        f"- `GET /products/{slug}` list of products (public)",
+        f"- `POST /submit/{slug}` send an order or a contact message",
+        f"- `POST /manage/{slug}` admin: orders and products (needs the admin password)",
+        "\nThe database and the code that serves these APIs are the office's API engine (Convex).",
+    ]) + "\n"
     return password
 
 

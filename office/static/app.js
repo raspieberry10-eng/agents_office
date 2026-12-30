@@ -121,7 +121,7 @@ function onExtra(e) {                // reviews, messages between departments, a
 
 function showApprovals(items) {
   $("approvals").innerHTML = `<div class="card"><h3>Waiting for your approval</h3>
-    <p class="muted">Nothing is created until you approve it. Each approval creates one file.</p>
+    <p class="muted">Nothing is created until you approve it.</p>
     ${items.map(a => `<div class="act" data-tool="${a.tool}"><div><b>${a.title}</b><small>${a.agent} &middot; ${a.file}</small></div>
       <div class="btns"><button class="yes">Approve</button><button class="no">Reject</button></div><div class="out"></div></div>`).join("")}</div>`;
   document.querySelectorAll(".act").forEach(el => {

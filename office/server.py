@@ -230,7 +230,7 @@ class Handler(BaseHTTPRequestHandler):
             report = workflow.build_office(emit, run_id).invoke({"objective": objective})
             db.query("UPDATE runs SET status='APPROVAL_REQUIRED', report=? WHERE id=?", report, run_id)
             cloud.save(run_id)
-            emit({"type": "approvals", "items": tools.proposals(), "team": team_notes(run_id)[:2500]})
+            emit({"type": "approvals", "items": tools.proposals(objective), "team": team_notes(run_id)[:2500]})
             mail.send(f"Report ready: {objective}", f"Goal: {objective}\n\n{report}\n\nOpen the office to approve.")
         except Exception as e:
             errors.record("run", e)
