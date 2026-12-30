@@ -288,6 +288,17 @@ def push_to_github(name, goal, files, token):
     return repo["html_url"]
 
 
+def public_link(name, state, token):
+    """The project's own address. The other aliases can ask visitors to log in to Vercel."""
+    found = list(state.get("alias") or [])
+    try:
+        domains = _api(f"https://api.vercel.com/v9/projects/{name}/domains", token)["domains"]
+        found += [d["name"] for d in domains]
+    except Exception as e:
+        errors.record("reading the project's address", e)
+    return "https://" + (min(found, key=len) if found else state["url"])
+
+
 def deploy_to_vercel(name, files, token):
     """A new Vercel project for these static files. Returns the live link once it is ready."""
     made = _api("https://api.vercel.com/v13/deployments", token, {
@@ -296,8 +307,7 @@ def deploy_to_vercel(name, files, token):
     for _ in range(40):
         state = _api(f"https://api.vercel.com/v13/deployments/{made['id']}", token)
         if state.get("readyState") == "READY":
-            aliases = state.get("alias") or []
-            return "https://" + (min(aliases, key=len) if aliases else state["url"])
+            return public_link(name, state, token)
         if state.get("readyState") in ("ERROR", "CANCELED"):
             raise RuntimeError("Vercel could not deploy it")
         time.sleep(3)

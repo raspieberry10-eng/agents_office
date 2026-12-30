@@ -27,7 +27,8 @@ Design the data of this app. Reply with JSON only, in this shape:
 Rules: "catalog" = things the owner lists (its first field is "name"); "request" = what visitors send.
 1 or 2 catalogs and 1 or 2 requests that fit THIS goal, at most 6 fields each. Types: {types}.
 "choice" needs "options". "ref" needs "from" (a catalog). Give 4 seed rows per catalog.
-No personal names, prices or brand names in the seed. Never ask visitors for passwords or card details."""
+The seed must not invent names of people, businesses or brands, addresses, phone numbers or prices:
+use plain generic words such as "Branch 1", "Morning class" or "General Physician". Never ask visitors for passwords or card details."""
 
 FALLBACK = {"title": "Our app", "link": "Order", "collections": [
     {"name": "items", "label": "What we offer", "kind": "catalog", "seed": [],
@@ -37,6 +38,9 @@ FALLBACK = {"title": "Our app", "link": "Order", "collections": [
      "fields": [{"name": "name", "label": "Your name", "type": "text", "required": True},
                 {"name": "phone", "label": "Phone", "type": "tel", "required": True},
                 {"name": "message", "label": "Message", "type": "textarea"}]}]}
+
+
+PEOPLE = re.compile(r"trainer|teacher|coach|instructor|owner|manager|staff|driver|contact|address|location")
 
 
 def _word(value):
@@ -78,7 +82,8 @@ def clean_design(answer):
                          [{"name": "email", "label": "Email (for a confirmation)", "type": "email", "required": False}]
             seed = []
             if kind == "catalog":
-                keys = {f["name"] for f in fields if f["type"] in ("text", "textarea")}
+                keys = {f["name"] for f in fields if f["type"] in ("text", "textarea")
+                        and not PEOPLE.search(f["name"])}  # no made-up people or addresses
                 for row in c.get("seed", [])[:8]:
                     kept = {k: str(v)[:200] for k, v in row.items() if k in keys}
                     if kept.get("name"):
