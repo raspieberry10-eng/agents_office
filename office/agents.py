@@ -35,10 +35,12 @@ def with_switching(models):
 
     def call(prompt):
         error = None
+        # an answer that failed the checks is asked again from another model, not the same one
+        retries = str(prompt).count(config.RETRY_MARK)
         for _ in range(4):
-            for name, model in models:
-                if resting.get(name, 0) > time.time():
-                    continue
+            ready = [m for m in models if resting.get(m[0], 0) <= time.time()]
+            turn = retries % len(ready) if ready else 0
+            for name, model in ready[turn:] + ready[:turn]:
                 try:
                     return model.invoke(prompt)
                 except APIError as e:

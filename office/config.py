@@ -72,6 +72,8 @@ SPECIALISTS = {
     "BRAND": ("Brand Manager Agent", "CMO", "brand positioning and guidelines"),
 }
 
+RETRY_MARK = "failed these checks"  # in a task that is asked again
+
 # Added to every agent so they do not make up facts.
 RULES = (" Never invent figures, facts, names of people or companies, or dates; write 'needs input' instead."
          " Refer to people by their role.")

@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as api_ from "../api.js";
 import type * as check from "../check.js";
 import type * as history from "../history.js";
 import type * as http from "../http.js";
@@ -20,6 +21,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  api: typeof api_;
   check: typeof check;
   history: typeof history;
   http: typeof http;

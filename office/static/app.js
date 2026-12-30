@@ -177,6 +177,7 @@ async function decide(el, decision) {
       out.innerHTML = `${steps}
         ${res.link ? `<p>Website: ${link(res.link)}</p>` : ""}
         ${res.link && res.shop ? `<p>Shop: ${link(res.link + "/shop.html")}</p>` : ""}
+        ${res.link && res.app ? `<p>App: ${link(res.link + "/app.html")}</p>` : ""}
         ${res.link && res.admin_password ? `<p>Admin page: ${link(res.link + "/admin.html")}</p>` : ""}
         ${res.admin_password ? `<p>Admin password: <b>${esc(res.admin_password)}</b> (shown only now, save it)</p>` : ""}
         ${res.repo ? `<p>GitHub code: ${link(res.repo)}</p>` : ""}${notes}`;

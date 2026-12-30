@@ -14,7 +14,8 @@ from .config import SPECIALISTS
 FILE = "office-results.md"
 TOOL = "results_file"
 PROJECT = "project"
-TOOLS = (TOOL, PROJECT)
+OWN = "project_backend"
+TOOLS = (TOOL, PROJECT, OWN)
 # Vercel can only write to /tmp
 SITES = Path("/tmp/sites") if os.getenv("VERCEL") else Path(__file__).parent.parent / "sites"
 
@@ -42,7 +43,9 @@ def proposals():
     writers = ", ".join(SPECIALISTS[aid][0] for aid, _, _ in SECTIONS.values())
     found = [{"tool": TOOL, "title": "Project plan, budget, web page and launch post", "file": FILE, "agent": writers},
             {"tool": PROJECT, "title": "Build a full project: several pages, GitHub repo and Vercel deploy",
-             "file": "4 pages", "agent": SPECIALISTS["DEV"][0]}]
+             "file": "4 pages", "agent": SPECIALISTS["DEV"][0]},
+            {"tool": OWN, "title": "Build a project with its own backend: database, APIs, admin panel, GitHub and Vercel",
+             "file": "full stack", "agent": SPECIALISTS["DEV"][0]}]
     if os.getenv("VERCEL") and not (os.getenv("GITHUB_TOKEN") and os.getenv("VERCEL_TOKEN")):
         return found[:1]
     return found
@@ -60,18 +63,20 @@ def write_section(section, goal, report):
     return f"## {title}\n\n*Written by the {name}*\n\n{text}"
 
 
-def build_project(goal, report, run_id, say):
+def build_project(goal, report, run_id, say, own=False):
     developer = make_agent(SPECIALISTS["DEV"][0], "Write exactly the one file you are asked for, complete, "
                            "with no explanation. " + project.BRIEF, coding=True, fast=bool(os.getenv("VERCEL")))
     reviewer = make_agent(SPECIALISTS["QA"][0], "Answer in one or two short sentences.")
     # Vercel stops a request after 300 seconds: leave time for the database, GitHub and the deploy
     limit = 200 if os.getenv("VERCEL") else None
-    return project.build(developer, reviewer, goal, report, run_id, SITES, say, limit)
+    return project.build(developer, reviewer, goal, report, run_id, SITES, say, limit, own)
 
 
 def run_tool(tool, goal, report, run_id=0, say=project.quiet):
     if tool == PROJECT:
         return build_project(goal, report, run_id, say)
+    if tool == OWN:
+        return build_project(goal, report, run_id, say, own=True)
     if tool != TOOL:
         raise ValueError("unknown tool")
     parts = [f"# {goal}", f"## CEO report\n\n{report}"]

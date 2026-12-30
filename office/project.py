@@ -16,7 +16,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
-from . import cloud, errors, site
+from . import backend, cloud, config, errors, site
 
 PAGES = {  # file -> what belongs on it
     "index.html": "the home page: a hero, the main offer and links to the other pages",
@@ -79,7 +79,7 @@ def make_file(developer, reviewer, name, task, read, check, say=quiet, fallback=
         except Exception:
             tip = "Fix exactly these problems."
         say(f"QA agent -> Developer agent: {tip[:300]}")
-        advice = f"\nYour last {name} failed these checks: {problem}. QA says: {tip}"
+        advice += f"\nYour last {name} {config.RETRY_MARK}: {problem}. QA says: {tip}"
     if fallback is None:
         raise RuntimeError(f"the agents could not fix {name} ({'; '.join(found)}), please approve again")
     say(f"The agents could not fix {name}. Using a ready-made simple version.")
@@ -302,12 +302,33 @@ def deploy_to_vercel(name, files, token):
     raise RuntimeError("Vercel is still deploying, check the Vercel dashboard")
 
 
-def build(developer, reviewer, goal, report, run_id, sites_folder, say=quiet, limit=None):
+def design_backend(developer, reviewer, goal, say=quiet):
+    """The Developer agent decides what data and APIs this project needs."""
+    say("Developer agent is designing the backend: data, forms and APIs...")
+    task = backend.TASK.format(goal=goal, types=", ".join(backend.TYPES))
+    work = lambda: make_file(developer, reviewer, "backend.json", task, backend.clean_design,
+                             lambda design: [], say, fallback=backend.FALLBACK)
+    design = in_time({"backend design": (work, backend.FALLBACK)}, 45, say)["backend design"]
+    if design is backend.FALLBACK:
+        say("Using a simple ready-made backend design.")
+    for c in design["collections"]:
+        say(f"Backend: {c['label']} ({c['kind']}): {', '.join(f['name'] for f in c['fields'])}")
+    return design
+
+
+def build(developer, reviewer, goal, report, run_id, sites_folder, say=quiet, limit=None, own=False):
     files = write_files(developer, reviewer, goal, report, say, limit)
     name = f"office-run-{int(run_id)}-{secrets.token_hex(3)}"
     checks, notes = ["4 pages and a style sheet", "links between pages work"], []
     password = None
-    if cloud.enabled():
+    if own:  # this project gets its own data and APIs; without the database there is nothing to build
+        if not cloud.enabled():
+            raise RuntimeError("the database is not connected: set CONVEX_URL and OFFICE_SECRET")
+        design = design_backend(developer, reviewer, goal, say)
+        say("Creating the database and APIs...")
+        password = backend.connect(files, goal, name, design, with_style)
+        checks.append(f"own backend: {', '.join(c['name'] for c in design['collections'])}")
+    elif cloud.enabled():
         say("Connecting the order form and admin page to the database...")
         try:
             products = starter_products(developer, reviewer, goal, say)
@@ -320,11 +341,12 @@ def build(developer, reviewer, goal, report, run_id, sites_folder, say=quiet, li
     folder = sites_folder / name
     folder.mkdir(parents=True, exist_ok=True)
     for path, text in files.items():
+        (folder / path).parent.mkdir(parents=True, exist_ok=True)
         (folder / path).write_text(text, encoding="utf-8")
     out = {"file": "index.html", "content": with_style(files), "folder": str(folder), "checks": checks, "notes": notes}
     if password:
         out["admin_password"] = password
-        out["shop"] = True
+        out["app" if own else "shop"] = True
     for label, variable, step, key in (("GitHub", "GITHUB_TOKEN", push_to_github, "repo"),
                                        ("Vercel", "VERCEL_TOKEN", deploy_to_vercel, "link")):
         token = os.getenv(variable)

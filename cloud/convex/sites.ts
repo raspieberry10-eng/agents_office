@@ -6,11 +6,13 @@ const MAX_PER_SITE = 200; // the forms are public, so what they can store is lim
 
 export const publish = mutation({
   args: { secret: v.string(), slug: v.string(), goal: v.string(), html: v.string(), adminKey: v.optional(v.string()),
-    products: v.optional(v.array(v.object({ name: v.string(), price: v.number(), description: v.string() }))) },
-  handler: async (ctx, { secret, products, ...site }) => {
+    products: v.optional(v.array(v.object({ name: v.string(), price: v.number(), description: v.string() }))),
+    schema: v.optional(v.string()), records: v.optional(v.array(v.object({ collection: v.string(), data: v.string() }))) },
+  handler: async (ctx, { secret, products, records, ...site }) => {
     check(secret);
     await ctx.db.insert("sites", site);
     for (const item of products ?? []) await ctx.db.insert("products", { slug: site.slug, ...item });
+    for (const item of records ?? []) await ctx.db.insert("records", { slug: site.slug, ...item });
   },
 });
 
@@ -38,7 +40,7 @@ export const remove = mutation({
   args: { secret: v.string(), slug: v.string() },
   handler: async (ctx, args) => {
     check(args.secret);
-    for (const table of ["submissions", "products", "sites"] as const) {
+    for (const table of ["submissions", "products", "records", "sites"] as const) {
       const rows = await ctx.db.query(table).withIndex("by_slug", (q) => q.eq("slug", args.slug)).collect();
       for (const row of rows) await ctx.db.delete(row._id);
     }

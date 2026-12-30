@@ -93,4 +93,49 @@ http.route({
   }),
 });
 
+// projects with their own design: GET and POST /api/<slug>/<collection>, POST /apimanage/<slug>
+const open = { "Access-Control-Allow-Origin": "*" };
+const parts = (request: Request) => new URL(request.url).pathname.split("/").slice(-2);
+
+http.route({
+  pathPrefix: "/api/",
+  method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    const [slug, name] = parts(request);
+    const found = await ctx.runQuery(internal.api.read, { slug, name });
+    if (found === null) return new Response("Not found", { status: 404, headers: open });
+    return Response.json(found, { headers: open });
+  }),
+});
+
+http.route({
+  pathPrefix: "/api/",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const [slug, name] = parts(request);
+    const input = await request.text();
+    if (input.length > 4000) return Response.json({ error: "Too large." }, { status: 413, headers: open });
+    const { status, error } = await ctx.runMutation(internal.api.submit, { slug, name, input });
+    return Response.json({ error }, { status, headers: open });
+  }),
+});
+
+http.route({
+  pathPrefix: "/apimanage/",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    let password = "";
+    const text = await request.text();
+    try {
+      password = String(JSON.parse(text).password ?? "").slice(0, 100);
+    } catch {
+      return Response.json({ error: "Bad request." }, { status: 400, headers: open });
+    }
+    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(password));
+    const key = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
+    const { status, ...rest } = await ctx.runMutation(internal.api.manage, { slug: last(request), key, body: text });
+    return Response.json(rest, { status, headers: open });
+  }),
+});
+
 export default http;

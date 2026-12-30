@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>App</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><h1>APP_TITLE</h1><nav><a href="index.html">Home</a><a href="about.html">About</a><a href="services.html">Services</a><a href="contact.html">Contact</a><a href="app.html">APP_LINK</a></nav></header>
+<main id="app"><p>Loading...</p></main>
+<script>
+var API = API_URL + "/api/" + SITE_SLUG;
+function add(parent, tag, text, cls) {
+  var el = parent.appendChild(document.createElement(tag));
+  if (text) el.textContent = text;
+  if (cls) el.className = cls;
+  return el;
+}
+async function get(name) {
+  var reply = await fetch(API + "/" + name);
+  if (!reply.ok) throw new Error(reply.status);
+  return reply.json();
+}
+function input(form, field, lists) {
+  add(form, "label", field.label);
+  var el;
+  if (field.type === "choice" || field.type === "ref") {
+    el = add(form, "select");
+    var options = field.type === "choice" ? field.options : (lists[field.from] || []).map(function (r) { return r.data.name; });
+    add(el, "option", "Choose...").value = "";
+    options.forEach(function (o) { add(el, "option", o); });
+  } else if (field.type === "textarea") {
+    el = add(form, "textarea");
+  } else {
+    el = add(form, "input");
+    el.type = field.type;
+  }
+  el.name = field.name;
+  el.required = !!field.required;
+}
+async function start() {
+  var box = document.getElementById("app");
+  try {
+    var schema = await get("schema"), lists = {};
+    box.textContent = "";
+    for (const c of schema.collections.filter(function (c) { return c.kind === "catalog"; })) {
+      lists[c.name] = await get(c.name);
+      add(box, "h2", c.label);
+      var grid = add(box, "div", "", "grid");
+      lists[c.name].forEach(function (row) {
+        var card = add(grid, "div", "", "card");
+        c.fields.forEach(function (f, i) {
+          if (row.data[f.name]) add(card, i ? "p" : "h3", i ? f.label + ": " + row.data[f.name] : row.data[f.name]);
+        });
+      });
+      if (!lists[c.name].length) add(grid, "p", "Nothing here yet.");
+    }
+    schema.collections.filter(function (c) { return c.kind === "request"; }).forEach(function (c) {
+      add(box, "h2", c.label);
+      var form = add(box, "form");
+      c.fields.forEach(function (f) { input(form, f, lists); });
+      add(form, "button", "Send").type = "submit";
+      var note = add(form, "p");
+      form.onsubmit = async function (event) {
+        event.preventDefault();
+        note.textContent = "Sending...";
+        try {
+          var reply = await fetch(API + "/" + c.name, { method: "POST", body: JSON.stringify(Object.fromEntries(new FormData(form))) });
+          if (!reply.ok) throw new Error((await reply.json()).error);
+          form.reset();
+          note.textContent = "Thank you, we received it.";
+        } catch (error) {
+          note.textContent = "Sorry: " + error.message;
+        }
+      };
+    });
+  } catch (error) {
+    box.textContent = "This page could not be loaded. Please try again.";
+  }
+}
+start();
+</script>
+</body>
+</html>
