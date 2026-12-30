@@ -332,10 +332,11 @@ def design_backend(developer, reviewer, goal, say=quiet):
     """The Developer agent decides what data and APIs this project needs."""
     say("Developer agent is designing the backend: data, forms and APIs...")
     task = backend.TASK.format(goal=goal, types=", ".join(backend.TYPES))
+    spare = backend.ready_made(goal.split("\n")[0])
     work = lambda: make_file(developer, reviewer, "backend.json", task, backend.clean_design,
-                             lambda design: [], say, fallback=backend.FALLBACK)
-    design = in_time({"backend design": (work, backend.FALLBACK)}, 45, say)["backend design"]
-    if design is backend.FALLBACK:
+                             lambda design: [], say, fallback=spare)
+    design = in_time({"backend design": (work, spare)}, 45, say)["backend design"]
+    if design is spare:
         say("Using a simple ready-made backend design.")
     for c in design["collections"]:
         say(f"Backend: {c['label']} ({c['kind']}): {', '.join(f['name'] for f in c['fields'])}")
@@ -354,13 +355,27 @@ def build(developer, reviewer, goal, report, run_id, sites_folder, say=quiet, li
     name = f"office-run-{int(run_id)}-{secrets.token_hex(3)}"
     checks, notes = ["4 pages and a style sheet", "links between pages work"], []
     password = None
-    if own:  # this project gets its own data and APIs; without the database there is nothing to build
-        if not cloud.enabled():
-            raise RuntimeError("the database is not connected: set CONVEX_URL and OFFICE_SECRET")
+    if own and cloud.enabled():  # this project gets its own data and APIs
         design = design_backend(planner, reviewer, brief, say)
         say("Creating the database and APIs...")
-        password = backend.connect(files, goal, name, design, with_style)
-        checks.append(f"own backend: {', '.join(c['name'] for c in design['collections'])}")
+        # a problem here never stops the build: a simpler backend is tried, then the website goes live without one
+        for attempt, chosen in enumerate((design, backend.ready_made(goal)), 1):
+            try:
+                changed = dict(files)  # kept only if everything worked
+                password = backend.connect(changed, goal, name, chosen, with_style)
+            except Exception as e:
+                errors.record(f"creating the backend (attempt {attempt})", e)
+                problem = str(e)[:150]
+                say(f"Error in the backend ({problem[:100]}). " + ("The Developer agent is trying a simpler one..."
+                    if attempt == 1 else "Carrying on with the website."))
+                continue
+            files, design = changed, chosen
+            checks.append(f"own backend: {', '.join(c['name'] for c in design['collections'])}")
+            break
+        else:
+            notes.append(f"Database not connected: {problem}")
+    elif own:
+        notes.append("Database not connected: set CONVEX_URL and OFFICE_SECRET")
     elif cloud.enabled():
         say("Connecting the order form and admin page to the database...")
         try:
@@ -403,7 +418,11 @@ def build(developer, reviewer, goal, report, run_id, sites_folder, say=quiet, li
     if out.get("link"):
         say("QA agent is testing the live website and its APIs...")
         base = cloud._settings()[0].replace(".convex.cloud", ".convex.site") if password else None
-        passed, found = selftest.live(out["link"], files, selftest.apis(base, name, design if own else None) if base else ())
+        try:
+            passed, found = selftest.live(out["link"], files, selftest.apis(base, name, design if own else None) if base else ())
+        except Exception as e:  # the website is live: a failed test run must not lose its links
+            errors.record("testing the live website", e)
+            passed, found = 0, [f"the tests could not run: {str(e)[:100]}"]
         out["tests"] = f"{passed} passed, {len(found)} failed"
         say(f"Tests on the live website: {out['tests']}")
         for problem in found:

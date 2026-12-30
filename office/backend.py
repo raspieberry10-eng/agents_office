@@ -104,12 +104,30 @@ def clean_design(answer):
         return None
 
 
+def _field(name, label, type_="text", required=True, **more):
+    return {"name": name, "label": label, "type": type_, "required": required, **more}
+
+
+BOOKING_DESIGN = {"title": "Bookings", "link": "Book", "collections": [
+    {"name": "options", "label": "What you can book", "kind": "catalog", "fields": [_field("name", "Name")],
+     "seed": [{"name": "Standard"}, {"name": "Premium"}]},
+    {"name": "bookings", "label": "Make a booking", "kind": "request", "fields": [
+        _field("name", "Your name"), _field("phone", "Phone", "tel"), _field("option", "Choose", "ref", **{"from": "options"}),
+        _field("date", "Date", "date"), _field("time", "Time", "time")]}]}
+
+
+def ready_made(goal):
+    """The backend used when the models cannot design one. A booking goal still gets a date and a time."""
+    wanted = re.search(r"\bbook|appointment|reserv|\brent", goal, re.I)
+    return clean_design(json.dumps(BOOKING_DESIGN if wanted else FALLBACK))
+
+
 def connect(files, goal, slug, design, with_style):
     """Publish the design and its first data, and add the app and admin pages. Returns the admin password."""
     base = cloud._settings()[0].replace(".convex.cloud", ".convex.site")
     password = secrets.token_urlsafe(9)  # shown once to the Owner; only its hash is stored
     schema = {"collections": [{k: v for k, v in c.items() if k != "seed"} for c in design["collections"]]}
-    seed = [{"collection": c["name"], "data": json.dumps(row)} for c in design["collections"] for row in c["seed"]]
+    seed = [{"collection": c["name"], "data": json.dumps(row)} for c in design["collections"] for row in c.get("seed", [])]
     link = f'<a href="app.html">{html.escape(design["link"])}</a>'
     for name in [n for n in files if n.endswith(".html")]:
         if 'href="app.html"' not in files[name]:
