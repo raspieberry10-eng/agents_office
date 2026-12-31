@@ -6,11 +6,9 @@ import html
 import json
 import re
 import secrets
-from pathlib import Path
 
 from . import cloud
 
-TEMPLATES = Path(__file__).parent / "templates"
 TYPES = ("text", "number", "date", "time", "tel", "email", "textarea", "choice", "ref")
 
 TASK = """Goal: {goal}
@@ -122,36 +120,3 @@ def ready_made(goal):
     return clean_design(json.dumps(BOOKING_DESIGN if wanted else FALLBACK))
 
 
-def connect(files, goal, slug, design, with_style):
-    """Publish the design and its first data, and add the app and admin pages. Returns the admin password."""
-    base = cloud._settings()[0].replace(".convex.cloud", ".convex.site")
-    password = secrets.token_urlsafe(9)  # shown once to the Owner; only its hash is stored
-    schema = {"collections": [{k: v for k, v in c.items() if k != "seed"} for c in design["collections"]]}
-    seed = [{"collection": c["name"], "data": json.dumps(row)} for c in design["collections"] for row in c.get("seed", [])]
-    link = f'<a href="app.html">{html.escape(design["link"])}</a>'
-    for name in [n for n in files if n.endswith(".html")]:
-        if 'href="app.html"' not in files[name]:
-            files[name] = files[name].replace("</nav>", link + "</nav>", 1)
-    # the contact page sends visitors to the app, where the forms match the database
-    button = f'<p><a class="button" href="app.html">{html.escape(design["link"])}</a></p>'
-    files["contact.html"] = re.sub(r"<form\b.*?</form>", lambda m: button, files["contact.html"], flags=re.S | re.I)
-    cloud._call("mutation", "sites:publish", {"slug": slug, "goal": goal[:300], "html": with_style(files),
-                                              "adminKey": hashlib.sha256(password.encode()).hexdigest(),
-                                              "schema": json.dumps(schema), "records": seed})
-    for source, name in (("app.html", "app.html"), ("manage.html", "admin.html")):
-        page = (TEMPLATES / source).read_text(encoding="utf-8")
-        page = page.replace("API_URL", json.dumps(base)).replace("SITE_SLUG", json.dumps(slug))
-        files[name] = page.replace("APP_TITLE", html.escape(design["title"])).replace("APP_LINK", html.escape(design["link"]))
-    # the backend's design and endpoints, kept with the code in the repository
-    files["backend/schema.json"] = json.dumps(design, indent=2)
-    lines = [f"# APIs of this project\n\nBase address: {base}\n"]
-    for c in design["collections"]:
-        if c["kind"] == "catalog":
-            lines.append(f"- `GET /api/{slug}/{c['name']}` list (public)")
-        else:
-            fields = ", ".join(f["name"] + ("*" if f["required"] else "") for f in c["fields"])
-            lines.append(f"- `POST /api/{slug}/{c['name']}` send, fields: {fields}")
-    lines.append(f"- `POST /apimanage/{slug}` admin: list, add, edit, delete, status (needs the admin password)")
-    lines.append("\nThe code that serves and checks these APIs is the office's API engine (Convex).")
-    files["backend/API.md"] = "\n".join(lines) + "\n"
-    return password

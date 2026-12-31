@@ -4,11 +4,12 @@ The files are read from the project's GitHub repo, the Developer agent rewrites 
 checked, pushed and deployed again. Shop, app and admin pages and every script stay exactly as they are.
 """
 import base64
+import json
 import os
 import re
 import secrets
 
-from . import project
+from . import project, react_site
 
 SLUG = re.compile(r"office-run-\d+-[0-9a-f]{6}")
 EDITABLE = ["style.css", *project.PAGES]
@@ -23,11 +24,16 @@ def _repo(slug):
         raise ValueError("this website has no repository, so it cannot be changed")
     owner = project._api("https://api.github.com/user", github)["login"]
     base = f"https://api.github.com/repos/{owner}/{slug}/contents"
-    listed = [f for f in project._api(base, github) if f["type"] == "file" and f["name"].endswith((".html", ".css"))]
+    listed = [f for f in project._api(base, github) if f["type"] == "file"]
+    if any(f["name"] == "package.json" for f in listed):  # a React app: every file is needed to build it again
+        tree = project._api(f"{base.rsplit('/', 1)[0]}/git/trees/HEAD?recursive=1", github)["tree"]
+        paths = [f["path"] for f in tree if f["type"] == "blob"]
+    else:
+        paths = [f["name"] for f in listed if f["name"].endswith((".html", ".css"))]
     files, shas = {}, {}
-    for item in listed:
-        got = project._api(f"{base}/{item['name']}", github)
-        files[item["name"]], shas[item["name"]] = base64.b64decode(got["content"]).decode(), got["sha"]
+    for path in paths:
+        got = project._api(f"{base}/{path}", github)
+        files[path], shas[path] = base64.b64decode(got["content"]).decode(), got["sha"]
     return github, vercel, owner, base, files, shas
 
 
@@ -63,9 +69,27 @@ def undo(slug, say=project.quiet):
     return _publish(slug, owner, base, github, vercel, files, shas, restored, f"Undo {last}", say)
 
 
+def _change_content(old, instruction, developer, reviewer, say):
+    """A React app: the Developer agent rewrites the content the components show."""
+    task = (f"The Owner asks: {instruction}\nHere is content.json of the website:\n{old}\nReply with the whole updated "
+            f'JSON and nothing else, with the same shape. Change only what was asked. "theme" is one of '
+            f'{", ".join(react_site.THEMES)}. A banner line goes in "notice".')
+    say("Developer agent is changing the content of the React app...")
+    new = project.make_file(developer, reviewer, "content.json", task, react_site.clean, lambda content: [], say,
+                            fallback={})
+    if not new or new == json.loads(old):
+        raise RuntimeError("nothing was changed, try saying it in another way")
+    say("Done: content.json, checks passed", json.dumps(new, indent=2))
+    return {react_site.CONTENT: json.dumps(new, indent=2, ensure_ascii=False)}
+
+
 def change(slug, instruction, developer, reviewer, say=project.quiet):
     say("Reading the code from GitHub...")
     github, vercel, owner, base, files, shas = _repo(slug)
+    message = f"Change {secrets.token_hex(3)}: {instruction[:60]}"
+    if react_site.CONTENT in files:
+        changed = _change_content(files[react_site.CONTENT], instruction, developer, reviewer, say)
+        return _publish(slug, owner, base, github, vercel, files, shas, changed, message, say)
     editable = [n for n in EDITABLE if n in files]
 
     answer = developer.invoke({"task": f"The website has these files: {', '.join(editable)}. The Owner asks: "
@@ -98,5 +122,4 @@ def change(slug, instruction, developer, reviewer, say=project.quiet):
     if not changed:
         raise RuntimeError("nothing was changed, try saying it in another way")
 
-    return _publish(slug, owner, base, github, vercel, files, shas, changed,
-                    f"Change {secrets.token_hex(3)}: {instruction[:60]}", say)
+    return _publish(slug, owner, base, github, vercel, files, shas, changed, message, say)

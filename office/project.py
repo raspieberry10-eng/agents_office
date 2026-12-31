@@ -1,4 +1,4 @@
-"""A complete project from the Developer agent: several pages, its own GitHub repo, deployed on Vercel.
+"""A complete project: a React app with its own GitHub repo, deployed on Vercel.
 
 GitHub and Vercel are used through their APIs with GITHUB_TOKEN and VERCEL_TOKEN (see .env). A missing
 token only skips that step; the files are always saved on this computer.
@@ -16,7 +16,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
-from . import backend, cloud, config, errors, security, selftest, site
+from . import backend, cloud, config, errors, react_site, security, selftest, site
 
 PAGES = {  # file -> what belongs on it
     "index.html": "the home page: a hero, the main offer and links to the other pages",
@@ -88,71 +88,6 @@ def make_file(developer, reviewer, name, task, read, check, say=quiet, fallback=
     return fallback
 
 
-# The ready-made design. Used as it is when time is short, and if the agent cannot write one.
-DESIGN_CSS = """*{box-sizing:border-box}
-html{scroll-behavior:smooth}
-body{margin:0;font-family:"Segoe UI",system-ui,sans-serif;background:#f6f8f5;color:#1f2a24;line-height:1.7}
-header{position:sticky;top:0;z-index:5;background:rgba(255,255,255,.95);box-shadow:0 2px 16px rgba(16,60,40,.09);padding:14px max(20px,calc(50% - 540px));display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
-header h1{margin:0;font-size:1.45rem;font-weight:800;color:#136f4a}
-nav{display:flex;flex-wrap:wrap;gap:6px}
-nav a{color:#2c3b33;text-decoration:none;font-weight:600;padding:7px 16px;border-radius:999px;transition:.2s}
-nav a:hover{background:#136f4a;color:#fff}
-main{max-width:1120px;margin:0 auto;padding:30px 20px 50px}
-h1,h2,h3{line-height:1.25;margin-top:0}
-main h2{font-size:1.9rem;margin:44px 0 14px;text-align:center}
-main h2::after{content:"";display:block;width:56px;height:4px;border-radius:4px;background:#f59e0b;margin:10px auto 0}
-a{color:#136f4a}
-.hero{background:radial-gradient(circle at 85% 15%,rgba(255,255,255,.18),transparent 40%),linear-gradient(135deg,#0f5c3d,#1a9563);color:#fff;border-radius:26px;padding:76px 28px;text-align:center;box-shadow:0 22px 50px rgba(15,92,61,.28)}
-.hero h1,.hero h2{font-size:clamp(2rem,5vw,3.2rem);margin:0 0 14px}
-.hero h2::after{display:none}
-.hero p{font-size:1.15rem;max-width:620px;margin:0 auto 24px;opacity:.95}
-.hero a:not(.button){color:#fff}
-.button,button{display:inline-block;background:#f59e0b;color:#1f1500;border:0;border-radius:999px;padding:13px 30px;font:inherit;font-weight:700;text-decoration:none;cursor:pointer;box-shadow:0 8px 18px rgba(245,158,11,.32);transition:.2s}
-.button:hover,button:hover{transform:translateY(-2px);background:#fbb02d}
-main>p,main>section>p{text-align:center;max-width:720px;margin-left:auto;margin-right:auto}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:22px;margin:26px 0}
-.card,main>section:not(.hero):not(.grid)>article{background:#fff;border:1px solid #e3ebe5;border-radius:20px;padding:28px 24px;box-shadow:0 10px 28px rgba(16,60,40,.07);text-align:center;transition:.2s}
-.card:hover{transform:translateY(-5px);box-shadow:0 18px 38px rgba(16,60,40,.14)}
-.card>:first-child{font-size:1.25rem}
-.icon{font-size:2.6rem;line-height:1;margin-bottom:10px}
-ul,ol{max-width:720px;margin:16px auto;padding:0;list-style:none}
-main li{background:#fff;border:1px solid #e3ebe5;border-left:5px solid #1a9563;border-radius:12px;padding:12px 18px;margin:10px 0}
-.card ul li{border:0;border-top:1px solid #eef2ef;border-radius:0;padding:8px 0;margin:0}
-table{width:100%;border-collapse:collapse;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 10px 28px rgba(16,60,40,.07)}
-th,td{padding:14px 18px;border-bottom:1px solid #e9efeb;text-align:left}
-th{background:#136f4a;color:#fff}
-form{background:#fff;border:1px solid #e3ebe5;border-radius:22px;padding:32px;max-width:580px;margin:26px auto;box-shadow:0 16px 40px rgba(16,60,40,.1)}
-label{display:block;font-weight:600;margin-top:8px}
-input,select,textarea{display:block;width:100%;font:inherit;padding:13px 14px;margin:6px 0 14px;border:1px solid #cfdcd3;border-radius:12px;background:#fbfdfb}
-input:focus,select:focus,textarea:focus{outline:3px solid rgba(26,149,99,.25);border-color:#1a9563}
-input[type=checkbox],input[type=radio]{display:inline-block;width:auto;margin-right:8px}
-form button{width:100%}
-footer{text-align:center;padding:34px 20px;background:#10261c;color:#b9cbc0}
-footer a{color:#fff}
-"""
-CLASSES = ('<header><h1>name</h1><nav>links</nav></header>, then <main> starting with <section class="hero"><h2>..</h2>'
-           '<p>..</p><a class="button" href="contact.html">..</a></section>, then <h2> headings each followed by '
-           '<div class="grid"> of 3 or more <div class="card"><div class="icon">one emoji</div><h3>..</h3><p>..</p></div>, '
-           'and a <footer>. Also styled: table, form')
-
-
-def plain_page(name, goal):
-    """A small page that always passes the checks, used only when the agents could not write one."""
-    title = html.escape(goal)
-    menu = "".join(f'<a href="{p}">{p[:-5].replace("index", "home").title()}</a>' for p in PAGES)
-    cards = "".join(f'<div class="card"><h3><a href="{p}">{p[:-5].title()}</a></h3><p>Contact us to know more.</p></div>'
-                    for p in PAGES if p not in (name, "index.html"))
-    body = (f'<section class="hero"><h2>{title}</h2><a class="button" href="contact.html">Contact us</a></section>'
-            f'<div class="grid">{cards}</div>')
-    if name == "contact.html":
-        body = ('<form><input name="name" placeholder="Your name" required><input name="phone" placeholder="Phone" '
-                'required><textarea name="message" placeholder="Your order or message"></textarea>'
-                '<button type="submit">Send</button></form>')
-    return (f'<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" '
-            f'content="width=device-width, initial-scale=1"><title>{title}</title><link rel="stylesheet" '
-            f'href="style.css"></head><body><header><h1>{title}</h1><nav>{menu}</nav></header><main>{body}</main></body></html>')
-
-
 def in_time(jobs, seconds, say):
     """Run {name: (work, fallback)} side by side. What is not ready after `seconds` gets its fallback."""
     pool = ThreadPoolExecutor(len(jobs))
@@ -167,62 +102,6 @@ def in_time(jobs, seconds, say):
             say(f"No time left for {name}. Using a ready-made simple version.")
             done[name] = jobs[name][1]
     return done
-
-
-def write_files(developer, reviewer, goal, report, say=quiet, limit=None):
-    """The Developer agent writes the style sheet, then the pages (side by side) to match it.
-
-    `limit` is the number of seconds there are for this, when the host cuts long jobs off.
-    """
-    end = None if limit is None else time.time() + limit
-    left = lambda: None if end is None else end - time.time()
-    about = f"{BRIEF}\nGoal: {goal}\nCompany report:\n{report}"
-    if limit is None:
-        say("Writing style.css (colors and design)...")
-        css = make_file(developer, reviewer, "style.css",
-                        f"{about}\nWrite only the file style.css: a good looking, mobile friendly design for these "
-                        f"parts: {CLASSES}.", _code,
-                        lambda text: [] if "{" in text and text.count("{") == text.count("}") else ["it is incomplete"],
-                        say, fallback=DESIGN_CSS)
-    else:  # writing a style sheet would use up the time and tokens the pages need
-        say("Online time is limited: using the office's ready-made design for style.css.")
-        css = DESIGN_CSS
-    say(f"Done: style.css ({len(css):,} characters)", css)
-    files = {"style.css": css}
-    menu = ", ".join(PAGES)
-    jobs = {}
-    for name, what in PAGES.items():
-        task = (f"{about}\nThe site has these pages: {menu}. Every page has the same header menu linking to all "
-                f'of them and uses <link rel="stylesheet" href="style.css">. Use these parts: {CLASSES}. Keep the page '
-                f'under 120 lines, with no <style> of its own. The style sheet:\n{css[:3000]}\n'
-                f"Write only the file {name}: {what}. Reply with the HTML only.")
-        say(f"Writing {name}: {what}...")
-
-        def one(name=name, task=task):
-            page = make_file(developer, reviewer, name, task, lambda answer: _code(answer, "html"),
-                             lambda text: page_problems(name, text), say, fallback=plain_page(name, goal))
-            say(f"Done: {name} ({len(page):,} characters), checks passed", page)
-            return page
-
-        jobs[name] = (one, plain_page(name, goal))
-    pages = in_time(jobs, left(), say)
-    # a page that fell back to the ready-made one gets one more try while there is time
-    again = {n: jobs[n] for n, page in pages.items() if page == plain_page(n, goal)}
-    if again and (end is None or left() > 45):
-        say(f"Trying once more: {', '.join(again)}")
-        pages.update(in_time(again, left(), say))
-    for name, page in pages.items():  # a safety net if a model still wrote it
-        files[name] = re.sub(r"needs input", "ask us", page, flags=re.I)
-    return files
-
-
-def with_style(files):
-    """The home page with the style sheet inside, for places that hold only one file."""
-    return files["index.html"].replace("</head>", f"<style>{files['style.css']}</style></head>")
-
-
-# The shop and admin pages are fixed, tested code, not written by a model. They show all data as text, never as HTML.
-TEMPLATES = Path(__file__).parent / "templates"
 
 
 def _products(answer):
@@ -244,33 +123,6 @@ def starter_products(developer, reviewer, goal, say=quiet):
     work = lambda: make_file(developer, reviewer, "products.json", task, _products,
                              lambda rows: [], say, fallback=[], writer="Database agent")
     return in_time({"products": (work, [])}, 30, say)["products"]
-
-
-def connect_database(files, goal, slug, products=()):
-    """Connect the website to its APIs: contact form, shop with cart, admin panel. Returns the admin password."""
-    base = cloud._settings()[0].replace(".convex.cloud", ".convex.site")
-    password = secrets.token_urlsafe(9)  # shown once to the Owner; only its hash is stored
-    cloud._call("mutation", "sites:publish", {"slug": slug, "goal": goal[:300], "html": with_style(files),
-                                              "adminKey": hashlib.sha256(password.encode()).hexdigest(),
-                                              "products": list(products)})
-    script = site.SAVE_FORMS.replace('var slug = location.pathname.split("/").pop();\n    ', "")
-    script = script.replace('"/submit/" + slug', json.dumps(f"{base}/submit/{slug}"))
-    files["contact.html"] = site.add_to_body(files["contact.html"], script)
-    for name in PAGES:  # every page written by the agent gets the Shop link in its menu
-        if 'href="shop.html"' not in files[name]:
-            files[name] = files[name].replace("</nav>", '<a href="shop.html">Shop</a></nav>', 1)
-    for name in ("shop.html", "admin.html"):
-        page = (TEMPLATES / name).read_text(encoding="utf-8")
-        files[name] = page.replace("API_URL", json.dumps(base)).replace("SITE_SLUG", json.dumps(slug))
-    # the backend's endpoints, kept with the code in the repository
-    files["backend/API.md"] = "\n".join([
-        f"# APIs of this project\n\nBase address: {base}\n",
-        f"- `GET /products/{slug}` list of products (public)",
-        f"- `POST /submit/{slug}` send an order or a contact message",
-        f"- `POST /manage/{slug}` admin: orders and products (needs the admin password)",
-        "\nThe database and the code that serves these APIs are the office's API engine (Convex).",
-    ]) + "\n"
-    return password
 
 
 def _api(url, token, body=None, method=None):
@@ -316,7 +168,8 @@ def public_link(name, state, token):
 def deploy_to_vercel(name, files, token):
     """A new Vercel project for these static files. Returns the live link once it is ready."""
     made = _api("https://api.vercel.com/v13/deployments", token, {
-        "name": name, "target": "production", "projectSettings": {"framework": None},
+        "name": name, "target": "production",
+        "projectSettings": {"framework": "vite" if "package.json" in files else None},  # Vercel builds React apps
         "files": [{"file": path, "data": text} for path, text in files.items()]})
     for _ in range(40):
         state = _api(f"https://api.vercel.com/v13/deployments/{made['id']}", token)
@@ -381,38 +234,92 @@ def design_backend(developer, reviewer, goal, say=quiet):
     return design
 
 
+def features(mode, design=None):
+    """What the website can do, so that the content does not promise more."""
+    if mode == "shop":
+        return "visitors add products to a cart, send an order with name, phone, address and optional email, or send a message."
+    if mode == "own":
+        forms = "; ".join(f"the form '{c['label']}' with only these fields: {', '.join(f['label'] for f in c['fields'])}"
+                          for c in design["collections"] if c["kind"] == "request")
+        return f"visitors send {forms}. The owner sees each one and sets its status."
+    return "it only shows information."
+
+
+def write_content(developer, reviewer, goal, report, say=quiet, limit=None, can="it only shows information."):
+    """The Developer agent writes what the React app shows, and picks its colours."""
+    say("Developer agent is writing the content of the React app...")
+    task = react_site.TASK.format(goal=goal, report=report[:2500], features=can, themes=", ".join(react_site.THEMES))
+    spare = react_site.ready_made(goal)
+    work = lambda: make_file(developer, reviewer, "content.json", task, react_site.clean, lambda content: [],
+                             say, fallback=spare)
+    content = in_time({"the content": (work, spare)}, limit, say)["the content"]
+    say(f"Done: content for {content['brand']}, {content['theme']} theme", json.dumps(content, indent=2))
+    return content
+
+
+def publish_data(goal, slug, content, **data):
+    """Save the project in the database. Returns the admin password, shown once; only its hash is stored."""
+    password = secrets.token_urlsafe(9)
+    address = f"https://{slug}.vercel.app"
+    page = (f'<!DOCTYPE html><meta charset="UTF-8"><meta http-equiv="refresh" content="0;url={address}">'
+            f'<title>{html.escape(content["brand"])}</title><a href="{address}">Open the website</a>')
+    cloud._call("mutation", "sites:publish", {"slug": slug, "goal": goal[:300], "html": page,
+                                              "adminKey": hashlib.sha256(password.encode()).hexdigest(), **data})
+    return password
+
+
+def api_notes(base, slug, design=None):
+    """The APIs of the project, kept with its code."""
+    lines = [f"# APIs of this project\n\nBase address: {base}\n"]
+    if design is None:
+        lines += [f"- `GET /products/{slug}` list of products (public)",
+                  f"- `POST /submit/{slug}` send an order or a contact message",
+                  f"- `POST /manage/{slug}` admin: orders and products (needs the admin password)"]
+    else:
+        for c in design["collections"]:
+            if c["kind"] == "catalog":
+                lines.append(f"- `GET /api/{slug}/{c['name']}` list (public)")
+            else:
+                fields = ", ".join(f["name"] + ("*" if f["required"] else "") for f in c["fields"])
+                lines.append(f"- `POST /api/{slug}/{c['name']}` send, fields: {fields}")
+        lines.append(f"- `POST /apimanage/{slug}` admin: list, add, edit, delete, status (needs the admin password)")
+    lines.append("\nThe database and the code that serves these APIs are the office's API engine (Convex).")
+    return "\n".join(lines) + "\n"
+
+
 def build(developer, reviewer, goal, report, run_id, sites_folder, say=quiet, limit=None, own=False, team="", planner=None, devops=None):
     planner = planner or developer
-    brief = goal  # what the backend and products are designed from
+    brief = goal  # what the content, backend and products are designed from
     if team:
         names = ", ".join(line.split(":")[0] for line in team.splitlines() if ":" in line)
         say(f"Developer agent is using the team's notes: {names}", team)
         brief = f"{goal}\nNotes of the team, follow their plan:\n{team[:1800]}"
         report = f"{report}\nNotes of the team, follow their plan:\n{team[:1800]}"
-    files = write_files(developer, reviewer, goal, report, say, limit)
-    say("Security agent is checking the pages...")
-    unsafe = security.clean_pages(files)  # before anything is published
-    for problem in unsafe:
-        say(f"Security agent: {problem}")
-    say(f"Security agent: {f'{len(unsafe)} problems repaired' if unsafe else 'no scripts, outside links or password fields found'}")
     name = f"office-run-{int(run_id)}-{secrets.token_hex(3)}"
-    checks, notes = ["4 pages and a style sheet", "links between pages work"], []
-    password = None
+    checks, notes = ["React app with routing"], []
+    password, design, mode = None, None, "none"
+    base = cloud._settings()[0].replace(".convex.cloud", ".convex.site") if cloud.enabled() else ""
+    link_word = "Book"
     if own and cloud.enabled():  # this project gets its own data and APIs
         design = design_backend(planner, reviewer, brief, say)
+    content = write_content(developer, reviewer, goal, report, say, limit,
+                            features("own" if design else "shop" if cloud.enabled() and not own else "none", design))
+    if design:
         say("Database agent is creating the database and APIs...")
         # a problem here never stops the build: a simpler backend is tried, then the website goes live without one
         for attempt, chosen in enumerate((design, backend.ready_made(goal)), 1):
             try:
-                changed = dict(files)  # kept only if everything worked
-                password = backend.connect(changed, goal, name, chosen, with_style)
+                schema = {"collections": [{k: v for k, v in c.items() if k != "seed"} for c in chosen["collections"]]}
+                seed = [{"collection": c["name"], "data": json.dumps(row)} for c in chosen["collections"]
+                        for row in c.get("seed", [])]
+                password = publish_data(goal, name, content, schema=json.dumps(schema), records=seed)
             except Exception as e:
                 errors.record(f"creating the backend (attempt {attempt})", e)
                 problem = str(e)[:150]
                 say(f"Error in the backend ({problem[:100]}). " + ("The Database agent is trying a simpler one..."
                     if attempt == 1 else "Carrying on with the website."))
                 continue
-            files, design = changed, chosen
+            design, mode, link_word = chosen, "own", chosen["link"]
             checks.append(f"own backend: {', '.join(c['name'] for c in design['collections'])}")
             break
         else:
@@ -420,41 +327,50 @@ def build(developer, reviewer, goal, report, run_id, sites_folder, say=quiet, li
     elif own:
         notes.append("Database not connected: set CONVEX_URL and OFFICE_SECRET")
     elif cloud.enabled():
-        say("Database agent is connecting the order form and admin page to the database...")
         try:
             products = starter_products(planner, reviewer, brief, say)
-            password = connect_database(files, goal, name, products)
+            say("Database agent is saving the products in the database...")
+            password = publish_data(goal, name, content, products=list(products))
+            mode = "shop"
             checks.append(f"shop with cart ({len(products)} products), contact form and admin panel connected to the database")
         except Exception as e:
             notes.append(f"Database not connected: {str(e)[:150]}")
-    files["README.md"] = f"# {goal}\n\nBuilt by the Developer agent of Agentic Office. Check it before real use.\n"
-    say("QA agent is testing the project before it goes live...")
-    passed, found = selftest.before(files)
-    for problem in found:
-        say(f"Test: {problem}")
-    say(f"Tests before going live: {passed} passed, {len(found)} repaired or noted")
-    checks.append(f"{passed} automatic tests before going live")
+    say("Developer agent is putting the React app together...")
+    files = react_site.files(content, {"api": base, "slug": name, "mode": mode, "link": link_word})
+    if mode == "own":
+        files["backend/schema.json"] = json.dumps(design, indent=2)
+    if password:
+        files["backend/API.md"] = api_notes(base, name, design if mode == "own" else None)
+    files["README.md"] = (f"# {goal}\n\nA React app (Vite) built by Agentic Office. Run it with `npm install` and "
+                          "`npm run dev`. Check it before real use.\n")
+    say("Security agent is checking the code...")
     leaked = security.hide_secrets(files)
     for problem in leaked:
         say(f"Security agent: {problem}")
     say(f"Security agent: {'keys removed before going live' if leaked else 'no keys or passwords in the code'}")
-    checks.append("security checks on the pages and keys")
+    checks.append("security check for keys")
+    say("QA agent is testing the project before it goes live...")
+    passed, found = selftest.before(files)
+    for problem in found:
+        say(f"Test: {problem}")
+    say(f"Tests before going live: {passed} passed, {len(found)} noted")
+    checks.append(f"{passed} automatic tests before going live")
     say("Saving the files on this computer...")
     folder = sites_folder / name
-    folder.mkdir(parents=True, exist_ok=True)
     for path, text in files.items():
         (folder / path).parent.mkdir(parents=True, exist_ok=True)
         (folder / path).write_text(text, encoding="utf-8")
-    out = {"file": "index.html", "content": with_style(files), "folder": str(folder), "checks": checks, "notes": notes}
+    out = {"file": "index.html", "content": files["src/content.json"], "folder": str(folder), "checks": checks,
+           "notes": notes}
     if password:
         out["admin_password"] = password
-        out["app" if own else "shop"] = True
+        out["app" if mode == "own" else "shop"] = True
     release(name, goal, files, devops, out, notes, say)
     if out.get("link"):
         say("QA agent is testing the live website and its APIs...")
-        base = cloud._settings()[0].replace(".convex.cloud", ".convex.site") if password else None
         try:
-            passed, found = selftest.live(out["link"], files, selftest.apis(base, name, design if own else None) if base else ())
+            passed, found = selftest.live(out["link"], files, selftest.apis(base, name, design if mode == "own" else None)
+                                          if password else ())
         except Exception as e:  # the website is live: a failed test run must not lose its links
             errors.record("testing the live website", e)
             passed, found = 0, [f"the tests could not run: {str(e)[:100]}"]

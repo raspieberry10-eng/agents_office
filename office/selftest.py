@@ -11,6 +11,18 @@ LINK = re.compile(r"""(<(?:a|link)\b[^>]*\bhref=["'])([^"'#:?]+\.(?:html|css))""
 def before(files):
     """Test the files and repair broken links. Returns (number of tests passed, what was repaired or wrong)."""
     passed, found = 0, []
+    if "package.json" in files:  # a React app: its files must be there and its data must be readable
+        for needed in ("index.html", "src/main.jsx", "src/App.jsx", "src/content.json", "src/config.json"):
+            passed += needed in files
+            if needed not in files:
+                found.append(f"{needed} is missing")
+        for name in [n for n in files if n.endswith(".json")]:
+            try:
+                json.loads(files[name])
+                passed += 1
+            except ValueError:
+                found.append(f"{name}: is not valid")
+        return passed, found
     for name in [n for n in files if n.endswith(".html")]:
         def repair(m, name=name):
             if m.group(2).lstrip("./") in files:
@@ -44,6 +56,14 @@ def _status(url, body=None):
         return 0
 
 
+def _page(url):
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "agentic-office"}), timeout=20) as reply:
+            return reply.read().decode("utf-8", "replace")
+    except (urllib.error.URLError, TimeoutError):
+        return ""
+
+
 def apis(base, slug, design=None):
     """(address, data to send or None, status that is right) for the APIs of a project."""
     wrong = {"password": "not-the-password"}
@@ -57,13 +77,20 @@ def apis(base, slug, design=None):
 
 def live(link, files, checks=()):
     """Open every page on the live address and call the APIs. Returns (tests passed, problems)."""
-    wanted = [(f"{link}/{name}", None, 200) for name in files if name.endswith((".html", ".css"))] + list(checks)
+    react = "package.json" in files
+    pages = ["index.html"] if react else [name for name in files if name.endswith((".html", ".css"))]
+    wanted = [(f"{link}/{name}", None, 200) for name in pages] + list(checks)
     passed, found = 0, []
     # a new Vercel address can answer "not found" for some seconds after the deploy
     for _ in range(10):
         if not files or _status(f"{link}/index.html") == 200:
             break
         time.sleep(3)
+    if react:  # the built script and style sheet must be there too
+        assets = re.findall(r"""(?:src|href)=["'](/assets/[^"']+)""", _page(link))
+        if not assets:
+            found.append("the React app was not built")
+        wanted += [(link + path, None, 200) for path in assets]
     for url, body, right in wanted:
         got = _status(url, body)
         if got != right:  # one more try before calling it a failure
