@@ -220,6 +220,29 @@ async function decide(el, decision) {
 const nice = t => { const s = String(t).replace(/_/g, " ").toLowerCase(); return s.charAt(0).toUpperCase() + s.slice(1); };
 const clock = t => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
+// each agent's standing job: saved once on the memory server, followed in every run
+async function showJobs() {
+  const { connected, jobs } = await (await fetch("/api/jobs")).json();
+  if (!connected) return;
+  const agents = [["CEO", "CEO"], ...Object.keys(DEPARTMENTS).map(k => [k, k]), ...SPECIALISTS.map(s => [s.id, s.name])];
+  const names = Object.fromEntries(agents), pick = $("jobAgent"), chosen = pick.value;
+  $("jobs").hidden = false;
+  pick.innerHTML = agents.map(([id, name]) => `<option value="${id}">${esc(name)}</option>`).join("");
+  if (chosen) pick.value = chosen;
+  pick.onchange = () => $("jobText").value = jobs[pick.value] || "";
+  pick.onchange();
+  $("jobList").innerHTML = Object.entries(jobs).map(([id, job]) =>
+    `<p><b>${esc(names[id] || id)}:</b> ${esc(job)} <button data-agent="${esc(id)}">Remove</button></p>`).join("");
+  const save = async (agent, job) => {
+    $("jobNote").textContent = "Saving...";
+    const res = await (await fetch("/api/jobs", { method: "POST", body: JSON.stringify({ agent, job }) })).json();
+    await showJobs();
+    $("jobNote").textContent = res.error ? `Error: ${res.error}` : "Saved.";
+  };
+  $("jobSave").onclick = () => save(pick.value, $("jobText").value);
+  $("jobList").querySelectorAll("button").forEach(b => b.onclick = () => save(b.dataset.agent, ""));
+}
+
 async function toggleHistory() {
   const box = $("history");
   if (!box.hidden) return box.hidden = true;
@@ -332,6 +355,7 @@ function showGoal() {
 async function init() {
   const config = await (await fetch("/api/config")).json();
   DEPARTMENTS = config.departments; SPECIALISTS = config.specialists;
+  showJobs().catch(() => {});
   $("outBtn").hidden = !config.login;
   $("outBtn").onclick = async () => { await fetch("/api/logout", { method: "POST" }); location.replace("/login"); };
   for (const [k, v] of Object.entries(DEPARTMENTS))

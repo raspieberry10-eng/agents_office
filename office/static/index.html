@@ -14,6 +14,15 @@
     <div class="bar"><input id="obj" placeholder="You are the Owner. What do you want?" autocomplete="off"><button id="go">Run</button></div>
     <div class="chips" id="chips"><em>Try:</em></div>
   </section>
+  <details class="card" id="jobs" hidden>
+    <summary><b>Agent jobs</b> (saved once, remembered every run)</summary>
+    <div class="change">
+      <select id="jobAgent"></select>
+      <textarea id="jobText" maxlength="300" placeholder="e.g. Always write your advice in simple words for a small business in Pakistan"></textarea>
+      <button id="jobSave">Save job</button> <span id="jobNote"></span>
+    </div>
+    <div id="jobList"></div>
+  </details>
   <div class="chart" id="chart">
     <svg id="svg"></svg>
     <div class="row"><div class="node" id="n-OWNER"><div class="av">YOU</div><b>Owner (You)</b><small id="goal">Your goal shows here</small><span class="st">&nbsp;</span></div></div>

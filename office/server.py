@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock
 
-from . import auth, cloud, config, db, edit, errors, mail, site, tools, workflow
+from . import auth, cloud, config, db, edit, errors, mail, mcp, site, tools, workflow
 
 STATIC = Path(__file__).parent / "static"
 FILES = {  # only these files can be requested
@@ -137,6 +137,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/config":
             team = [{"id": k, "name": n, "head": h} for k, (n, h, _) in config.SPECIALISTS.items()]
             return self._send(json.dumps({"login": auth.enabled(), "departments": config.DEPARTMENTS, "specialists": team}), "application/json")
+        if self.path == "/api/jobs":
+            return self._send(json.dumps({"connected": mcp.enabled(), "jobs": mcp.jobs()}), "application/json")
         if self.path == "/api/history":
             return self._send(json.dumps(cloud.history()), "application/json")
         if self.path == "/api/sites" or self.path.startswith("/api/orders?site="):
@@ -160,6 +162,17 @@ class Handler(BaseHTTPRequestHandler):
             return self._send('{"error": "please sign in"}', "application/json", 401)
         if self.path == "/api/logout":
             return self._session("", 0)
+        if self.path == "/api/jobs":
+            try:
+                body = self._body()
+                agent = str(body.get("agent", ""))
+                if agent != "CEO" and agent not in config.HEADS and agent not in config.SPECIALISTS:
+                    raise ValueError("unknown agent")
+                mcp.save_job(agent, body.get("job", ""))
+            except Exception as e:
+                errors.record("saving an agent's job", e)
+                return self._send(json.dumps({"error": str(e)[:200]}), "application/json", 500)
+            return self._send('{"ok": true}', "application/json")
         if self.path == "/api/history/clear":
             try:
                 cloud.clear_history()

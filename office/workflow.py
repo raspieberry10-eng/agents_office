@@ -9,7 +9,7 @@ from langchain_core.exceptions import OutputParserException
 from langchain_core.output_parsers import JsonOutputParser
 from langchain_core.runnables import RunnableLambda, RunnableParallel, RunnablePassthrough
 
-from . import cloud, db, errors, research
+from . import cloud, db, errors, mcp, research
 from .agents import make_agent
 from .config import HEADS, SPECIALISTS
 
@@ -70,6 +70,11 @@ def build_office(emit, run_id):
             raise TooSlow()
         return pool.submit(agent.invoke, {"task": task}).result(timeout=left)
 
+    jobs = mcp.jobs()  # what the Owner once told each agent to do; remembered on the MCP memory server
+
+    def standing(agent_id):
+        return f"\nStanding job the Owner gave you, always follow it: {jobs[agent_id]}" if agent_id in jobs else ""
+
     def work(step_id, agent, task, finished="COMPLETED", show=None, stage="specialist", spare=None):
         """One agent does one task; its status is recorded and shown."""
         emit({"id": step_id, "status": "start"})
@@ -106,7 +111,7 @@ def build_office(emit, run_id):
             tasks = parse_json(answer)
             return {role: str(tasks.get(role, state["objective"])) for role in HEADS}
 
-        tasks = to_tasks(work("PLAN", ceo, f"Objective: {state['objective']}{memory(state['objective'])}",
+        tasks = to_tasks(work("PLAN", ceo, f"Objective: {state['objective']}{memory(state['objective'])}{standing('CEO')}",
                               show=to_tasks, spare="{}"))
         for role in HEADS:
             db.set_task(run_id, role, "ASSIGNED")
@@ -129,7 +134,7 @@ def build_office(emit, run_id):
                 agent = make_agent(f"{name}, reporting to the {role} (your job: {job})")
                 found, sources = research.for_agent(sid, objective)
                 cite = (lambda text: f"{text}\nSources: {', '.join(sources)}") if sources else None
-                notes[sid] = work(sid, agent, specialist_task(objective, task, job, all_notes(), feedback) + found,
+                notes[sid] = work(sid, agent, specialist_task(objective, task, job, all_notes(), feedback) + found + standing(sid),
                                   finished="UNDER_REVIEW", show=cite)
 
             for sid in members:
@@ -148,7 +153,7 @@ def build_office(emit, run_id):
                 return "\n".join(map(str, text)) if isinstance(text, list) else str(text)
 
             raw = work(role, head, f"Overall goal: {objective}\nYour task from the CEO: {task}\n"
-                                   f"Your specialists' notes:\n{all_notes()}", show=to_answer, stage="head",
+                                   f"Your specialists' notes:\n{all_notes()}{standing(role)}", show=to_answer, stage="head",
                        spare="\n".join(list(notes.values())[:2])[:300])
             data = parse_json(raw)
 
