@@ -145,9 +145,9 @@ def _api(url, token, body=None, method=None):
 
 
 def push_to_github(name, goal, files, token):
-    """A new private repository with one commit per file. Returns its link."""
+    """A new public repository with one commit per file (the Owner can make it private later). Returns its link."""
     repo = _api("https://api.github.com/user/repos", token,
-                {"name": name, "description": goal[:200], "private": True, "auto_init": False})
+                {"name": name, "description": goal[:200], "private": False, "auto_init": False})
     for path, text in files.items():
         _api(f"https://api.github.com/repos/{repo['full_name']}/contents/{path}", token,
              {"message": f"Add {path}", "content": base64.b64encode(text.encode()).decode()}, "PUT")
