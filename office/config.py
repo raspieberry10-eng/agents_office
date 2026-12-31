@@ -23,6 +23,9 @@ BACKUP_MODELS = [
 # The Developer agent writes whole pages, so it starts with the coding models (then these Groq ones).
 CODING_MODELS = BACKUP_MODELS[:4]
 CODING_GROQ = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
+# The Developer agent asks this one first (a paid OpenRouter model); the free ones above take over if it cannot.
+# Set CODING_LEAD to an empty value to use only free models.
+CODING_LEAD = os.getenv("CODING_LEAD", "moonshotai/kimi-k3.2-flash")
 
 HOST, PORT = "127.0.0.1", 8000
 
