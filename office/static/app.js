@@ -122,7 +122,7 @@ function onExtra(e) {                // reviews, messages between departments, a
 function showApprovals(items) {
   $("approvals").innerHTML = `<div class="card"><h3>Waiting for your approval</h3>
     <p class="muted">Nothing is created until you approve it.</p>
-    <div class="change"><textarea id="details" maxlength="600" placeholder="Optional: add your own details for this project, e.g. services: haircut, facial, bridal makeup"></textarea></div>
+    <div class="change"><textarea id="details" maxlength="600" placeholder="Optional: add your own details for this project, e.g. ${hint(current.goal)[1]}"></textarea></div>
     ${items.map(a => `<div class="act" data-tool="${a.tool}"><div><b>${a.title}</b><small>${a.agent} &middot; ${a.file}</small></div>
       <div class="btns"><button class="yes">Approve</button><button class="no">Reject</button></div><div class="out"></div></div>`).join("")}</div>`;
   document.querySelectorAll(".act").forEach(el => {
@@ -163,11 +163,32 @@ async function approveWithLog(body, out, url = "/api/approve") {
   return result || { error: "the server stopped the job before it finished (time limit). Run it on your laptop." };
 }
 
+// examples in the two text boxes that fit the project: [words in the goal, details to add, a change to ask for]
+const HINTS = [
+  [/dent/i, "services: check-up, cleaning, filling, braces", "add a line on the home page: we treat children too"],
+  [/physio/i, "services: back pain, sports injury, home visits", "add a line on the home page: home visits are available"],
+  [/\beye|optic/i, "services: eye test, glasses, contact lenses", "add contact lenses to the services"],
+  [/pharma|medicine/i, "what you sell: medicines, baby care, first aid", "add a line on the home page: home delivery is available"],
+  [/\blab|diagnos/i, "tests: blood test, X-ray, ultrasound", "add home sample collection to the services"],
+  [/\bpet|\bvet/i, "services: vaccination, grooming, check-up", "add pet grooming to the services"],
+  [/clinic|hospital|medical|doctor|health|nurs/i, "departments: general physician, skin, child care", "add a line on the home page: new patients are welcome"],
+  [/salon|beauty|spa\b/i, "services: haircut, facial, bridal makeup", "add bridal packages to the services"],
+  [/restaurant|cafe|food|bakery|cake/i, "menu: biryani, burgers, desserts; family seating", "add a line on the home page: family seating is available"],
+  [/gym|fitness|yoga/i, "classes: weight training, yoga, cardio", "add a yoga class to the services"],
+  [/\bcar\b|rental|workshop|auto/i, "cars or services: sedan, SUV, airport pickup", "add a line on the home page: airport pickup is available"],
+  [/hotel|room|resort/i, "rooms: single, double, family; breakfast", "add a line on the home page: breakfast is included"],
+  [/school|college|universit|academy|course/i, "courses: English, computer, mathematics", "add evening classes to the services"],
+  [/estate|property/i, "property types: flats, houses, plots", "add a line on the home page: free property visit"],
+  [/shop|store|grocery|mart/i, "what you sell: rice, flour, cooking oil, eggs", "add a line on the home page: free delivery nearby"],
+];
+const hint = goal => HINTS.find(([words]) => words.test(goal || "")) ||
+  [null, "your services, one after another, and anything special about your business", "add a short welcome line on the home page"];
+
 // "change this website": say what you want, the Developer agent edits the code and deploys it again
-function changeBox(slug, parent) {
+function changeBox(slug, parent, goal) {
   const box = parent.appendChild(document.createElement("div"));
   box.className = "change";
-  box.innerHTML = `<textarea placeholder="Change this website, e.g. add a line on the home page: free delivery in DHA"></textarea>
+  box.innerHTML = `<textarea placeholder="Change this website, e.g. ${hint(goal)[2]}"></textarea>
     <button>Change and deploy</button> <button class="undo">Undo last change</button><div></div>`;
   const [button, undo] = box.querySelectorAll("button"), out = box.querySelector("div");
   const work = async (url, instruction) => {
@@ -205,7 +226,7 @@ async function decide(el, decision) {
         ${res.admin_password ? `<p>Admin password: <b>${esc(res.admin_password)}</b> (shown only now, save it)</p>` : ""}
         ${res.repo ? `<p>GitHub code: ${link(res.repo)}</p>` : ""}
         ${res.tests ? `<p>Automatic tests on the live website: <b>${esc(res.tests)}</b></p>` : ""}${notes}`;
-      if (res.link && res.repo) changeBox(res.repo.split("/").pop(), out);
+      if (res.link && res.repo) changeBox(res.repo.split("/").pop(), out, current.goal);
       return;
     }
     const url = URL.createObjectURL(new Blob([res.content], { type: "text/plain" }));
@@ -282,7 +303,7 @@ async function toggleHistory() {
     toggleHistory();   // open it again, now empty
   };
   box.querySelectorAll("[data-change]").forEach(b => b.onclick = () => {
-    if (!b.parentElement.querySelector(".change")) changeBox(b.dataset.change, b.parentElement);
+    if (!b.parentElement.querySelector(".change")) changeBox(b.dataset.change, b.parentElement, b.parentElement.querySelector("b").textContent);
   });
   box.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
     const name = b.parentElement.querySelector("b").textContent;
