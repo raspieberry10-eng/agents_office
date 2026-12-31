@@ -61,7 +61,7 @@ def approve(body, say=None):
         raise
     record("COMPLETED", out["content"])
     if out.get("link"):  # the admin password is not mailed: it is shown on screen only
-        mail.send(f"Your project is live: {goal}", f"Goal: {goal}\nWebsite: {out['link']}\nAdmin: {out['link']}/admin.html\n"
+        mail.send(f"Your project is live: {goal}", f"Goal: {goal}\nWebsite: {out['link']}\nAdmin: {out['link']}/#/admin\n"
                   f"GitHub: {out.get('repo', 'not pushed')}\nThe admin password was shown on the screen.")
     return {"status": "COMPLETED", **out}
 
@@ -229,8 +229,8 @@ class Handler(BaseHTTPRequestHandler):
             emit({"type": "run", "run_id": run_id})
             report = workflow.build_office(emit, run_id).invoke({"objective": objective})
             db.query("UPDATE runs SET status='APPROVAL_REQUIRED', report=? WHERE id=?", report, run_id)
-            cloud.save(run_id)
             emit({"type": "approvals", "items": tools.proposals(objective), "team": team_notes(run_id)[:2500]})
+            cloud.save(run_id)  # after the button is shown: online there is little time left
             mail.send(f"Report ready: {objective}", f"Goal: {objective}\n\n{report}\n\nOpen the office to approve.")
         except Exception as e:
             errors.record("run", e)

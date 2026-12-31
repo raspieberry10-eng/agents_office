@@ -1,6 +1,10 @@
 """The office as one LangChain chain:
 CEO plans -> departments work in parallel (heads review) -> heads talk to each other -> CEO reports.
 """
+import os
+import time
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as TooSlow
+
 from langchain_core.exceptions import OutputParserException
 from langchain_core.output_parsers import JsonOutputParser
 from langchain_core.runnables import RunnableLambda, RunnableParallel, RunnablePassthrough
@@ -10,6 +14,10 @@ from .agents import make_agent
 from .config import HEADS, SPECIALISTS
 
 MAX_MESSAGES = 3  # questions between departments in one run
+
+# Vercel cuts a request off after 300 seconds, so online each stage must be over by its own second
+STOP_AT = {"specialist": 190, "head": 225, "message": 235, "report": 262}
+SHORT = "No answer in time: the AI models were too slow."
 
 
 def parse_json(text):
@@ -49,23 +57,40 @@ def memory(objective):
 
 def build_office(emit, run_id):
     """Return a chain: .invoke({"objective": "..."}). `emit(event)` is told what happens, as it happens."""
+    started = time.time()
+    online = bool(os.getenv("VERCEL"))
+    pool = ThreadPoolExecutor(12) if online else None
 
-    def work(step_id, agent, task, finished="COMPLETED", show=None):
+    def ask(agent, task, stage):
+        """One model call. Online it is given up when the time of its stage is over."""
+        if not online:
+            return agent.invoke({"task": task})
+        left = STOP_AT[stage] - (time.time() - started)
+        if left <= 1:
+            raise TooSlow()
+        return pool.submit(agent.invoke, {"task": task}).result(timeout=left)
+
+    def work(step_id, agent, task, finished="COMPLETED", show=None, stage="specialist", spare=None):
         """One agent does one task; its status is recorded and shown."""
         emit({"id": step_id, "status": "start"})
         db.set_task(run_id, step_id, "IN_PROGRESS")
         answer = None
         for attempt in (1, 2):
             try:
-                answer = agent.invoke({"task": task})
+                answer = ask(agent, task, stage)
+                break
+            except TooSlow:  # carry on, the run must reach its report
+                db.log(run_id, step_id, "skipped", SHORT)
                 break
             except Exception as e:
                 errors.record(f"{step_id} (attempt {attempt})", e)
                 if errors.fatal(e):
                     raise
                 db.log(run_id, step_id, "error", e)
-        if answer is None:  # carry on without this one
-            answer, finished = "needs input: this agent could not answer because of an error", "FAILED"
+        if answer is None and spare is not None:
+            answer = spare
+        elif answer is None:  # carry on without this one
+            answer, finished = SHORT, "FAILED"
         out = show(answer) if show else answer
         db.set_task(run_id, step_id, finished, result=str(out))
         emit({"id": step_id, "status": "done", "out": out})
@@ -82,7 +107,7 @@ def build_office(emit, run_id):
             return {role: str(tasks.get(role, state["objective"])) for role in HEADS}
 
         tasks = to_tasks(work("PLAN", ceo, f"Objective: {state['objective']}{memory(state['objective'])}",
-                              show=to_tasks))
+                              show=to_tasks, spare="{}"))
         for role in HEADS:
             db.set_task(run_id, role, "ASSIGNED")
         for sid in SPECIALISTS:
@@ -123,7 +148,8 @@ def build_office(emit, run_id):
                 return "\n".join(map(str, text)) if isinstance(text, list) else str(text)
 
             raw = work(role, head, f"Overall goal: {objective}\nYour task from the CEO: {task}\n"
-                                   f"Your specialists' notes:\n{all_notes()}", show=to_answer)
+                                   f"Your specialists' notes:\n{all_notes()}", show=to_answer, stage="head",
+                       spare="\n".join(list(notes.values())[:2])[:300])
             data = parse_json(raw)
 
             redo = data.get("redo") if isinstance(data.get("redo"), dict) else {}
@@ -132,7 +158,7 @@ def build_office(emit, run_id):
             for sid in members:
                 if sid != target:
                     db.set_task(run_id, sid, "COMPLETED")
-            if target:
+            if target and (not online or time.time() - started < STOP_AT["specialist"]):  # no time: keep the note
                 reason = str(redo.get("reason", ""))[:200]
                 db.set_task(run_id, target, "REVISION", note=reason)
                 emit({"type": "review", "head": role, "target": target, "note": reason})
@@ -157,9 +183,9 @@ def build_office(emit, run_id):
                 db.log(run_id, sender, "message blocked", f"to {receiver}")
                 continue
             try:
-                reply = make_agent(HEADS[receiver]).invoke(
-                    {"task": f"Overall goal: {state['objective']}\nYour department answer: "
-                             f"{state['departments'][receiver]['answer']}\nThe {sender} asks: {question}"})
+                reply = ask(make_agent(HEADS[receiver]),
+                            f"Overall goal: {state['objective']}\nYour department answer: "
+                            f"{state['departments'][receiver]['answer']}\nThe {sender} asks: {question}", "message")
             except Exception as e:
                 errors.record(f"message {sender} to {receiver}", e)
                 continue
@@ -177,7 +203,8 @@ def build_office(emit, run_id):
                                 "**Needs from you:** listing the 3 most important missing inputs.")
         answers = {role: r["answer"] for role, r in state["departments"].items()}
         return work("REPORT", ceo, f"Objective: {state['objective']}\nDepartment answers: {answers}\n"
-                                   f"Messages between departments: {state['messages']}")
+                                   f"Messages between departments: {state['messages']}", stage="report",
+                    spare="\n".join(f"- **{role}:** {' '.join(a.split())[:160]}" for role, a in answers.items()))
 
     return (RunnablePassthrough.assign(tasks=RunnableLambda(plan))
             | RunnablePassthrough.assign(departments=RunnableParallel({role: department(role) for role in HEADS}))
