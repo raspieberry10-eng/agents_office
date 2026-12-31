@@ -377,3 +377,16 @@ async function init() {
   drawLines();
 }
 init();
+
+// click an agent in the chart: its department opens below with that agent's note unfolded
+$("chart").addEventListener("click", event => {
+  const node = event.target.closest("[id^='n-']");
+  if (!node) return;
+  const id = node.id.slice(2), agent = SPECIALISTS.find(s => s.id === id);
+  if (id === "CEO") return $("final").innerHTML && $("final").scrollIntoView({ behavior: "smooth" });
+  const head = agent ? agent.head : id;
+  if (!$("c-" + head)) return;          // nothing to show before a run
+  showTab(head);
+  document.querySelectorAll("#grid details.note").forEach(d => d.open = d.id === "t-" + id);
+  $(agent ? "t-" + id : "c-" + head).scrollIntoView({ behavior: "smooth", block: "center" });
+});

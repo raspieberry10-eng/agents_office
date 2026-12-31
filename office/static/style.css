@@ -198,3 +198,5 @@ border-left:1px solid var(--line);box-shadow:-20px 0 50px rgba(0,0,0,.45);paddin
 #jobList button{margin-left:8px;cursor:pointer}
 .change textarea{width:100%;box-sizing:border-box;margin:10px 0 6px;min-height:64px;padding:8px;border-radius:8px;border:1px solid var(--mut);background:transparent;color:inherit;font:inherit}
 .change button{padding:6px 16px;border-radius:8px;border:1px solid var(--a);background:transparent;color:inherit;font:inherit;cursor:pointer}
+#chart [id^="n-"]:not(#n-OWNER){cursor:pointer}
+#chart [id^="n-"]:not(#n-OWNER):hover{filter:brightness(1.25)}
