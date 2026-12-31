@@ -122,6 +122,7 @@ function onExtra(e) {                // reviews, messages between departments, a
 function showApprovals(items) {
   $("approvals").innerHTML = `<div class="card"><h3>Waiting for your approval</h3>
     <p class="muted">Nothing is created until you approve it.</p>
+    <div class="change"><textarea id="details" maxlength="600" placeholder="Optional: add your own details for this project, e.g. services: haircut, facial, bridal makeup"></textarea></div>
     ${items.map(a => `<div class="act" data-tool="${a.tool}"><div><b>${a.title}</b><small>${a.agent} &middot; ${a.file}</small></div>
       <div class="btns"><button class="yes">Approve</button><button class="no">Reject</button></div><div class="out"></div></div>`).join("")}</div>`;
   document.querySelectorAll(".act").forEach(el => {
@@ -189,7 +190,7 @@ async function decide(el, decision) {
   buttons.forEach(b => b.disabled = true);
   out.innerHTML = decision === "approve" ? "Working " + thinking : "";
   try {
-    const res = await approveWithLog({ ...current, tool: el.dataset.tool, decision }, out);
+    const res = await approveWithLog({ ...current, tool: el.dataset.tool, decision, details: $("details").value.trim() }, out);
     if (res.error) throw res.error;
     if (res.status === "REJECTED") { out.textContent = "Rejected. Nothing was created."; return; }
     const steps = out.querySelector(".joblog").outerHTML;

@@ -53,6 +53,10 @@ def approve(body, say=None):
     goal = saved[0]["goal"] if saved else str(body.get("goal", ""))[:300]
     report = saved[0]["report"] if saved else str(body.get("report", ""))[:3000]
     team = team_notes(run_id) or str(body.get("team", ""))[:2500]
+    details = " ".join(str(body.get("details", "")).split())[:600]
+    if details:  # first, because long notes are cut at the end
+        team = (f"Owner's answers: {details} (these are facts; never show budgets or internal numbers on the "
+                f"website)\n{team}")
     record("APPROVED")
     try:
         out = tools.run_tool(tool, goal, report, run_id, team=team, **({"say": say} if say else {}))

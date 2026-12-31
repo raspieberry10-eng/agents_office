@@ -75,5 +75,6 @@ SPECIALISTS = {
 RETRY_MARK = "failed these checks"  # in a task that is asked again
 
 # Added to every agent so they do not make up facts.
-RULES = (" Never invent figures, facts, names of people or companies, or dates; write 'needs input' instead."
+RULES = (" Never invent figures, facts, names of people or companies, or dates. Where one is missing, leave it out"
+         " and say what will be done; never write 'needs input' or 'TBD', and do not ask the Owner for anything."
          " Refer to people by their role.")

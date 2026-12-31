@@ -199,8 +199,8 @@ def build_office(emit, run_id):
     def report(state):
         ceo = make_agent("CEO", "Write the report to the owner as exactly 5 bullets, one per department in this "
                                 "order: COO, CFO, CSO, CTO, CMO. Start each bullet with the role in bold. Max 20 "
-                                "words per bullet, simple words. Then one last bullet starting with "
-                                "**Needs from you:** listing the 3 most important missing inputs.")
+                                "words per bullet, simple words. Each bullet says what that department will do, "
+                                "never what is missing.")
         answers = {role: r["answer"] for role, r in state["departments"].items()}
         return work("REPORT", ceo, f"Objective: {state['objective']}\nDepartment answers: {answers}\n"
                                    f"Messages between departments: {state['messages']}", stage="report",
