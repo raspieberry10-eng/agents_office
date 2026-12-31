@@ -82,9 +82,10 @@ def build_project(goal, report, run_id, say, own=False, team=""):
     developer, reviewer = coders()
     # Vercel stops a request after 300 seconds: leave time for the database, GitHub and the deploy
     limit = 200 if os.getenv("VERCEL") else None
-    planner = make_agent(SPECIALISTS["DEV"][0], "Reply with exactly the JSON you are asked for, nothing else.",
+    planner = make_agent(SPECIALISTS["DB"][0], "Reply with exactly the JSON you are asked for, nothing else.",
                          coding=True, fast=True)
-    return project.build(developer, reviewer, goal, report, run_id, SITES, say, limit, own, team, planner)
+    devops = make_agent(SPECIALISTS["DEVOPS"][0], "Answer in one short sentence, in simple words.", fast=True)
+    return project.build(developer, reviewer, goal, report, run_id, SITES, say, limit, own, team, planner, devops)
 
 
 def run_tool(tool, goal, report, run_id=0, say=project.quiet, team=""):

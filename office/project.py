@@ -16,7 +16,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
-from . import backend, cloud, config, errors, selftest, site
+from . import backend, cloud, config, errors, security, selftest, site
 
 PAGES = {  # file -> what belongs on it
     "index.html": "the home page: a hero, the main offer and links to the other pages",
@@ -54,8 +54,8 @@ def quiet(message, code=""):
     pass
 
 
-def make_file(developer, reviewer, name, task, read, check, say=quiet, fallback=None):
-    """The Developer agent writes one file. If it fails, the QA agent says how to fix it and it is written again."""
+def make_file(developer, reviewer, name, task, read, check, say=quiet, fallback=None, writer="Developer agent"):
+    """The Developer agent (or `writer`) writes one file. If it fails, the QA agent says how to fix it and it is written again."""
     advice = ""
     for attempt in range(1, 5):
         try:
@@ -67,7 +67,7 @@ def make_file(developer, reviewer, name, task, read, check, say=quiet, fallback=
                     raise
                 say(f"{name}: the AI models cannot answer ({str(e)[:100]}). Using a ready-made simple version.")
                 return fallback
-            say(f"Error while writing {name} ({str(e)[:100]}). The Developer agent is trying again...")
+            say(f"Error while writing {name} ({str(e)[:100]}). The {writer} is trying again...")
             time.sleep(5)
             continue
         found = check(text) if text else ["the file was cut off or missing"]
@@ -80,7 +80,7 @@ def make_file(developer, reviewer, name, task, read, check, say=quiet, fallback=
                                            "Tell the developer in one or two sentences how to fix it."})
         except Exception:
             tip = "Fix exactly these problems."
-        say(f"QA agent -> Developer agent: {tip[:300]}")
+        say(f"QA agent -> {writer}: {tip[:300]}")
         advice += f"\nYour last {name} {config.RETRY_MARK}: {problem}. QA says: {tip}"
     if fallback is None:
         raise RuntimeError(f"the agents could not fix {name} ({'; '.join(found)}), please approve again")
@@ -238,11 +238,11 @@ def _products(answer):
 
 def starter_products(developer, reviewer, goal, say=quiet):
     """What the shop starts with. Prices are left to the Owner, who sets them in the admin panel."""
-    say("Developer agent is choosing the first products for the shop...")
+    say("Database agent is choosing the first products for the shop...")
     task = (f"Goal: {goal}\nWrite only a JSON list of 6 products or services this business would offer, like "
             '[{"name": "..", "description": "one short sentence"}]. No prices, no brand names.')
     work = lambda: make_file(developer, reviewer, "products.json", task, _products,
-                             lambda rows: [], say, fallback=[])
+                             lambda rows: [], say, fallback=[], writer="Database agent")
     return in_time({"products": (work, [])}, 30, say)["products"]
 
 
@@ -328,13 +328,51 @@ def deploy_to_vercel(name, files, token):
     raise RuntimeError("Vercel is still deploying, check the Vercel dashboard")
 
 
+def explain(devops, label, problem, say):
+    """The DevOps agent says in simple words what went wrong. The message is all it is given: no tokens."""
+    try:
+        advice = devops.invoke({"task": f"Deploying to {label} failed with: {problem}. Say what the Owner should check."})
+        say(f"DevOps agent: {advice[:300]}")
+    except Exception as e:  # advice is a bonus, never a reason to stop
+        errors.record("DevOps advice", e)
+
+
+def release(name, goal, files, devops, out, notes, say):
+    """The DevOps agent's job: push the code to GitHub, then put it live on Vercel."""
+    for label, variable, key in (("GitHub", "GITHUB_TOKEN", "repo"), ("Vercel", "VERCEL_TOKEN", "link")):
+        token = os.getenv(variable)
+        if not token:
+            notes.append(f"{label} skipped: add {variable} to the .env file")
+            continue
+        say(f"DevOps agent is {'creating the repository and pushing the code to' if key == 'repo' else 'deploying to'} {label}...")
+        # a second deploy to Vercel is safe; a second new GitHub repository is not
+        attempts = 1 if key == "repo" else 2
+        for attempt in range(1, attempts + 1):
+            try:
+                out[key] = push_to_github(name, goal, files, token) if key == "repo" else deploy_to_vercel(name, files, token)
+            except Exception as e:
+                errors.record(f"{label} (attempt {attempt})", e)
+                problem = str(e)[:150]
+                say(f"{label} failed: {problem}")
+                if devops:
+                    explain(devops, label, problem, say)
+                if attempt < attempts:
+                    say("DevOps agent is trying the deploy again...")
+                    time.sleep(5)
+                else:
+                    notes.append(f"{label} failed: {problem}")
+            else:
+                say(f"Done: {label} {out[key]}")
+                break
+
+
 def design_backend(developer, reviewer, goal, say=quiet):
     """The Developer agent decides what data and APIs this project needs."""
-    say("Developer agent is designing the backend: data, forms and APIs...")
+    say("Database agent is designing the backend: data, forms and APIs...")
     task = backend.TASK.format(goal=goal, types=", ".join(backend.TYPES))
     spare = backend.ready_made(goal.split("\n")[0])
     work = lambda: make_file(developer, reviewer, "backend.json", task, backend.clean_design,
-                             lambda design: [], say, fallback=spare)
+                             lambda design: [], say, fallback=spare, writer="Database agent")
     design = in_time({"backend design": (work, spare)}, 45, say)["backend design"]
     if design is spare:
         say("Using a simple ready-made backend design.")
@@ -343,7 +381,7 @@ def design_backend(developer, reviewer, goal, say=quiet):
     return design
 
 
-def build(developer, reviewer, goal, report, run_id, sites_folder, say=quiet, limit=None, own=False, team="", planner=None):
+def build(developer, reviewer, goal, report, run_id, sites_folder, say=quiet, limit=None, own=False, team="", planner=None, devops=None):
     planner = planner or developer
     brief = goal  # what the backend and products are designed from
     if team:
@@ -352,12 +390,17 @@ def build(developer, reviewer, goal, report, run_id, sites_folder, say=quiet, li
         brief = f"{goal}\nNotes of the team, follow their plan:\n{team[:1800]}"
         report = f"{report}\nNotes of the team, follow their plan:\n{team[:1800]}"
     files = write_files(developer, reviewer, goal, report, say, limit)
+    say("Security agent is checking the pages...")
+    unsafe = security.clean_pages(files)  # before anything is published
+    for problem in unsafe:
+        say(f"Security agent: {problem}")
+    say(f"Security agent: {f'{len(unsafe)} problems repaired' if unsafe else 'no scripts, outside links or password fields found'}")
     name = f"office-run-{int(run_id)}-{secrets.token_hex(3)}"
     checks, notes = ["4 pages and a style sheet", "links between pages work"], []
     password = None
     if own and cloud.enabled():  # this project gets its own data and APIs
         design = design_backend(planner, reviewer, brief, say)
-        say("Creating the database and APIs...")
+        say("Database agent is creating the database and APIs...")
         # a problem here never stops the build: a simpler backend is tried, then the website goes live without one
         for attempt, chosen in enumerate((design, backend.ready_made(goal)), 1):
             try:
@@ -366,7 +409,7 @@ def build(developer, reviewer, goal, report, run_id, sites_folder, say=quiet, li
             except Exception as e:
                 errors.record(f"creating the backend (attempt {attempt})", e)
                 problem = str(e)[:150]
-                say(f"Error in the backend ({problem[:100]}). " + ("The Developer agent is trying a simpler one..."
+                say(f"Error in the backend ({problem[:100]}). " + ("The Database agent is trying a simpler one..."
                     if attempt == 1 else "Carrying on with the website."))
                 continue
             files, design = changed, chosen
@@ -377,7 +420,7 @@ def build(developer, reviewer, goal, report, run_id, sites_folder, say=quiet, li
     elif own:
         notes.append("Database not connected: set CONVEX_URL and OFFICE_SECRET")
     elif cloud.enabled():
-        say("Connecting the order form and admin page to the database...")
+        say("Database agent is connecting the order form and admin page to the database...")
         try:
             products = starter_products(planner, reviewer, brief, say)
             password = connect_database(files, goal, name, products)
@@ -391,6 +434,11 @@ def build(developer, reviewer, goal, report, run_id, sites_folder, say=quiet, li
         say(f"Test: {problem}")
     say(f"Tests before going live: {passed} passed, {len(found)} repaired or noted")
     checks.append(f"{passed} automatic tests before going live")
+    leaked = security.hide_secrets(files)
+    for problem in leaked:
+        say(f"Security agent: {problem}")
+    say(f"Security agent: {'keys removed before going live' if leaked else 'no keys or passwords in the code'}")
+    checks.append("security checks on the pages and keys")
     say("Saving the files on this computer...")
     folder = sites_folder / name
     folder.mkdir(parents=True, exist_ok=True)
@@ -401,20 +449,7 @@ def build(developer, reviewer, goal, report, run_id, sites_folder, say=quiet, li
     if password:
         out["admin_password"] = password
         out["app" if own else "shop"] = True
-    for label, variable, step, key in (("GitHub", "GITHUB_TOKEN", push_to_github, "repo"),
-                                       ("Vercel", "VERCEL_TOKEN", deploy_to_vercel, "link")):
-        token = os.getenv(variable)
-        if not token:
-            notes.append(f"{label} skipped: add {variable} to the .env file")
-            continue
-        say(f"{'Creating the repository and pushing the code to' if key == 'repo' else 'Deploying to'} {label}...")
-        try:
-            out[key] = step(name, goal, files, token) if key == "repo" else step(name, files, token)
-        except Exception as e:
-            notes.append(f"{label} failed: {str(e)[:150]}")
-            say(f"{label} failed: {str(e)[:150]}")
-        else:
-            say(f"Done: {label} {out[key]}")
+    release(name, goal, files, devops, out, notes, say)
     if out.get("link"):
         say("QA agent is testing the live website and its APIs...")
         base = cloud._settings()[0].replace(".convex.cloud", ".convex.site") if password else None
