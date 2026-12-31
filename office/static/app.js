@@ -224,7 +224,9 @@ const clock = t => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute:
 async function showJobs() {
   const { connected, jobs } = await (await fetch("/api/jobs")).json();
   if (!connected) return;
-  const agents = [["CEO", "CEO"], ...Object.keys(DEPARTMENTS).map(k => [k, k]), ...SPECIALISTS.map(s => [s.id, s.name])];
+  const full = { CEO: "Chief Executive Officer", COO: "Chief Operating Officer", CFO: "Chief Financial Officer",
+    CSO: "Chief Strategy Officer", CTO: "Chief Technology Officer", CMO: "Chief Marketing Officer" };
+  const agents = [...["CEO", ...Object.keys(DEPARTMENTS)].map(k => [k, `${k} - ${full[k]}`]), ...SPECIALISTS.map(s => [s.id, s.name])];
   const names = Object.fromEntries(agents), pick = $("jobAgent"), chosen = pick.value;
   $("jobs").hidden = false;
   pick.innerHTML = agents.map(([id, name]) => `<option value="${id}">${esc(name)}</option>`).join("");
