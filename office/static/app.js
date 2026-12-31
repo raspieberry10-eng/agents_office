@@ -231,7 +231,17 @@ async function showJobs() {
   $("jobs").hidden = false;
   pick.innerHTML = agents.map(([id, name]) => `<option value="${id}">${esc(name)}</option>`).join("");
   if (chosen) pick.value = chosen;
-  pick.onchange = () => $("jobText").value = jobs[pick.value] || "";
+  const button = $("jobPick"), menu = $("jobMenu");
+  const open = yes => { menu.hidden = !yes; button.setAttribute("aria-expanded", yes); };
+  menu.innerHTML = agents.map(([id, name]) => `<button type="button" role="option" data-id="${id}">${esc(name)}</button>`).join("");
+  pick.onchange = () => {
+    $("jobText").value = jobs[pick.value] || "";
+    button.textContent = names[pick.value];
+  };
+  button.onclick = () => open(menu.hidden);
+  menu.querySelectorAll("button").forEach(o => o.onclick = () => { pick.value = o.dataset.id; pick.onchange(); open(false); });
+  $("jobs").onkeydown = e => { if (e.key === "Escape") open(false); };
+  document.onclick = e => { if (!e.target.closest("#jobPick, #jobMenu")) open(false); };
   pick.onchange();
   $("jobList").innerHTML = Object.entries(jobs).map(([id, job]) =>
     `<p><b>${esc(names[id] || id)}:</b> ${esc(job)} <button data-agent="${esc(id)}">Remove</button></p>`).join("");

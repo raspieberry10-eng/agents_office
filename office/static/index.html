@@ -17,7 +17,9 @@
   <details class="card" id="jobs" hidden>
     <summary><b>Agent jobs</b> (saved once, remembered every run)</summary>
     <div class="change">
-      <select id="jobAgent"></select>
+      <button type="button" id="jobPick" aria-haspopup="listbox" aria-expanded="false"></button>
+      <div id="jobMenu" role="listbox" hidden></div>
+      <select id="jobAgent" hidden></select>
       <textarea id="jobText" maxlength="300" placeholder="e.g. Always write your advice in simple words for a small business in Pakistan"></textarea>
       <button id="jobSave">Save job</button> <span id="jobNote"></span>
     </div>
