@@ -18,6 +18,7 @@ Company report:
 What the website really does: {features}
 Never promise anything else: no extra form fields, online payment, changing or cancelling online, instant
 confirmation, opening hours, prices or delivery times, even if the report mentions them.
+Never claim that a law or standard is met, or a certificate, award, encryption, guarantee or percentage.
 Write the content of a modern business website. Reply with JSON only, in this shape:
 {{"brand": "short business name", "tagline": "one short line", "theme": "one of {themes}", "notice": "",
  "hero": {{"title": "strong headline", "text": "two sentences", "cta": "button words"}},
@@ -31,16 +32,21 @@ Give 3 highlights, 6 services, 3 steps, 3 values and 4 questions, all specific t
 banner line and stays empty unless the Owner asks for one."""
 
 
+# claims nobody has checked: a sentence that makes one is left out
+CLAIMS = re.compile(r"hipaa|gdpr|\bpci\b|\biso\b|certifi|accredit|compliant|encrypt|securely|award|guarantee|\d+\s*%|#1|number one", re.I)
+
+
 def _text(value, limit=300):
-    """Plain text only: React shows it as text, and outside links are removed."""
+    """Plain text only: React shows it as text. Outside links and unchecked claims are removed."""
     value = re.sub(r"(https?://|www\.)\S+", "", str(value or ""))
+    value = " ".join(s for s in re.split(r"(?<=[.!?])\s+", value) if not CLAIMS.search(s))
     return re.sub(r"needs input", "ask us", value, flags=re.I).strip()[:limit]
 
 
 def _cards(rows, most):
     out = [{"icon": _text(r.get("icon"), 4) or "\u2728", "title": _text(r.get("title"), 70), "text": _text(r.get("text"))}
            for r in rows if isinstance(r, dict)]
-    return [c for c in out if c["title"]][:most]
+    return [c for c in out if c["title"] and c["text"]][:most]  # a card left without words goes too
 
 
 def clean(answer):
@@ -62,7 +68,7 @@ def clean(answer):
                       "paragraphs": [_text(p, 600) for p in about.get("paragraphs", [])][:4],
                       "values": _cards(about.get("values", []), 6)},
             "faq": [{"q": _text(f.get("q"), 140), "a": _text(f.get("a"), 500)}
-                    for f in raw.get("faq", []) if isinstance(f, dict) and f.get("q")][:8],
+                    for f in raw.get("faq", []) if isinstance(f, dict) and _text(f.get("q")) and _text(f.get("a"))][:8],
             "contact": {"title": _text(contact.get("title"), 80) or "Contact us", "text": _text(contact.get("text"))},
         }
         needed = (out["brand"], out["hero"]["title"], out["services"], out["highlights"])
