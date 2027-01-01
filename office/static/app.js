@@ -12,6 +12,17 @@ let SPECIALISTS = [];          // [{id, name, head}], in working order
 const team = head => SPECIALISTS.filter(s => s.head === head);
 const lineState = {};          // node id -> "", "on", "back", "ok"
 
+// ---------- the screen is kept in this browser, so a refresh does not empty it ----------
+const KEPT = "office-screen";
+let kept = null;                 // {goal, events, done: {tool: the result of an approved job}}
+function keep() {
+  try { localStorage.setItem(KEPT, JSON.stringify(kept)); } catch { /* full or blocked: only the refresh copy is lost */ }
+}
+function forget() {
+  kept = null;
+  try { localStorage.removeItem(KEPT); } catch { /* nothing was kept */ }
+}
+
 // ---------- org chart ----------
 function setStatus(id, cls, html) {
   const n = $("n-" + id);
@@ -226,35 +237,43 @@ function changeBox(slug, parent, goal) {
   undo.onclick = () => { if (confirm("Undo the last change and deploy again?")) work("/api/undo"); };
 }
 
+function showResult(out, res, steps) {
+  if (res.status === "REJECTED") { out.textContent = "Rejected. Nothing was created."; return; }
+  const link = u => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a>`;
+  const notes = res.notes && res.notes.length ? `<p class="muted">${res.notes.map(esc).join("<br>")}</p>` : "";
+  if (res.folder) {   // a project: links only
+    out.innerHTML = `${steps}
+      ${res.link ? `<p>Website: ${link(res.link)}</p>` : ""}
+      ${res.link && res.shop ? `<p>Shop: ${link(res.link + "/#/shop")}</p>` : ""}
+      ${res.link && res.app ? `<p>App: ${link(res.link + "/#/book")}</p>` : ""}
+      ${res.link && (res.shop || res.app) ? `<p>Admin page: ${link(res.link + "/#/admin")}</p>` : ""}
+      ${res.admin_password ? `<p>Admin password: <b>${esc(res.admin_password)}</b> (shown only now, save it)</p>` : ""}
+      ${res.repo ? `<p>GitHub code: ${link(res.repo)}</p>` : ""}
+      ${res.tests ? `<p>Automatic tests on the live website: <b>${esc(res.tests)}</b></p>` : ""}${notes}`;
+    if (res.link && res.repo) changeBox(res.repo.split("/").pop(), out, current.goal);
+    return;
+  }
+  const url = URL.createObjectURL(new Blob([res.content], { type: "text/plain" }));
+  out.innerHTML = `${steps}<a href="${url}" download="${res.file}">Download ${res.file}</a>${notes}
+    <details><summary>Preview</summary><pre>${esc(res.content)}</pre></details>`;
+}
+
 async function decide(el, decision) {
   const buttons = el.querySelectorAll("button"), out = el.querySelector(".out");
   buttons.forEach(b => b.disabled = true);
+  if (kept && decision === "approve") { kept.done[el.dataset.tool] = { pending: true }; keep(); }
   out.innerHTML = decision === "approve" ? "Working " + thinking : "";
   try {
     const res = await approveWithLog({ ...current, tool: el.dataset.tool, decision, details: $("details").value.trim() }, out);
     if (res.error) throw res.error;
-    if (res.status === "REJECTED") { out.textContent = "Rejected. Nothing was created."; return; }
-    const steps = out.querySelector(".joblog").outerHTML;
-    const link = u => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a>`;
-    const notes = res.notes && res.notes.length ? `<p class="muted">${res.notes.map(esc).join("<br>")}</p>` : "";
-    if (res.folder) {   // a project: links only
-      out.innerHTML = `${steps}
-        ${res.link ? `<p>Website: ${link(res.link)}</p>` : ""}
-        ${res.link && res.shop ? `<p>Shop: ${link(res.link + "/#/shop")}</p>` : ""}
-        ${res.link && res.app ? `<p>App: ${link(res.link + "/#/book")}</p>` : ""}
-        ${res.link && res.admin_password ? `<p>Admin page: ${link(res.link + "/#/admin")}</p>` : ""}
-        ${res.admin_password ? `<p>Admin password: <b>${esc(res.admin_password)}</b> (shown only now, save it)</p>` : ""}
-        ${res.repo ? `<p>GitHub code: ${link(res.repo)}</p>` : ""}
-        ${res.tests ? `<p>Automatic tests on the live website: <b>${esc(res.tests)}</b></p>` : ""}${notes}`;
-      if (res.link && res.repo) changeBox(res.repo.split("/").pop(), out, current.goal);
-      return;
-    }
-    const url = URL.createObjectURL(new Blob([res.content], { type: "text/plain" }));
-    out.innerHTML = `${steps}<a href="${url}" download="${res.file}">Download ${res.file}</a>${notes}
-      <details><summary>Preview</summary><pre>${esc(res.content)}</pre></details>`;
+    const steps = res.status === "REJECTED" ? "" : out.querySelector(".joblog").outerHTML;
+    const { admin_password, ...safe } = res;          // the admin password is never stored
+    if (kept) { kept.done[el.dataset.tool] = { res: safe, steps, hadPassword: !!admin_password }; keep(); }
+    showResult(out, res, steps);
   } catch (e) {
     out.insertAdjacentHTML("beforeend", `<p class="muted">Error: ${esc(e)}</p>`);
     buttons.forEach(b => b.disabled = false);
+    if (kept) { delete kept.done[el.dataset.tool]; keep(); }
   }
 }
 
@@ -319,6 +338,7 @@ async function toggleHistory() {
     if (!confirm("Delete all past runs and activity? Websites and their orders are kept.")) return;
     const reply = await fetch("/api/history/clear", { method: "POST" });
     if (!reply.ok) return alert("History could not be cleared. Please try again.");
+    forget();
     box.hidden = true;
     toggleHistory();   // open it again, now empty
   };
@@ -377,19 +397,28 @@ function onEvent(e) {
   }
 }
 
-async function run() {
-  const objective = $("obj").value.trim();
-  if (!objective) return $("obj").focus();      // nothing typed yet: put the cursor in the box
-  $("go").disabled = true;
+function clearScreen() {
   document.querySelector("main").classList.remove("finished");
   $("err").textContent = ""; $("grid").innerHTML = ""; $("final").innerHTML = ""; $("tabs").innerHTML = "";
   $("talk").innerHTML = ""; $("approvals").innerHTML = "";
   ["OWNER", "CEO", ...Object.keys(DEPARTMENTS), ...SPECIALISTS.map(s => s.id)].forEach(k => { setStatus(k, "", "&nbsp;"); lineState[k] = ""; });
   hideTeam();
   setStatus("OWNER", "done", "Goal sent"); setLine("CEO", "on");
+}
+
+async function run() {
+  const objective = $("obj").value.trim();
+  if (!objective) return $("obj").focus();      // nothing typed yet: put the cursor in the box
+  $("go").disabled = true;
+  clearScreen();
+  kept = { goal: objective, events: [], done: {} };
+  keep();
 
   try {
-    await readEvents(objective, onEvent);
+    await readEvents(objective, e => {
+      if (kept) { kept.events.push(e); keep(); }
+      onEvent(e);
+    });
     if (!$("final").innerHTML) throw "the run stopped before the final report";
   } catch (e) {
     $("err").textContent = "Error: " + e;
@@ -404,13 +433,42 @@ function showGoal() {
   drawLines();                                    // the box may have grown
 }
 
+function restore() {
+  let saved;
+  try { saved = JSON.parse(localStorage.getItem(KEPT)); } catch { return; }
+  if (!saved || !saved.events.length) return;
+  kept = saved;
+  $("obj").value = kept.goal; showGoal(); clearScreen();
+  let error = "";
+  for (const e of kept.events) {
+    try { onEvent(e); } catch (problem) { error = "Error: " + problem; }
+  }
+  if (!$("final").innerHTML) {                  // the refresh ended the run: nothing is still working
+    document.querySelectorAll(".node.think").forEach(n => setStatus(n.id.slice(2), "", "Stopped"));
+    error = error || "This run stopped before the final report (a refresh stops a running job). Press Run to start again.";
+  }
+  $("err").textContent = error;
+  document.querySelectorAll(".act").forEach(el => {
+    const was = kept.done[el.dataset.tool], out = el.querySelector(".out");
+    if (!was) return;
+    el.querySelectorAll("button").forEach(b => b.disabled = true);
+    if (was.pending) {
+      out.textContent = "The page was refreshed while this was being built. Look in History, under Websites, for the link.";
+      return;
+    }
+    showResult(out, was.res, was.steps);
+    if (was.hadPassword) out.insertAdjacentHTML("beforeend",
+      '<p class="muted">The admin password was shown only once and is not kept.</p>');
+  });
+}
+
 // ---------- start ----------
 async function init() {
   const config = await (await fetch("/api/config")).json();
   DEPARTMENTS = config.departments; SPECIALISTS = config.specialists;
   showJobs().catch(() => {});
   $("outBtn").hidden = !config.login;
-  $("outBtn").onclick = async () => { await fetch("/api/logout", { method: "POST" }); location.replace("/login"); };
+  $("outBtn").onclick = async () => { await fetch("/api/logout", { method: "POST" }); forget(); location.replace("/login"); };
   for (const [k, v] of Object.entries(DEPARTMENTS))
     $("heads").insertAdjacentHTML("beforeend",
       `<div class="col"><div class="node" id="n-${k}"><div class="av">${k}</div><b>${k}</b><small>${v}</small><span class="st">&nbsp;</span></div>
@@ -428,6 +486,7 @@ async function init() {
   addEventListener("resize", drawLines);
   hideTeam();
   drawLines();
+  restore();
 }
 init();
 
