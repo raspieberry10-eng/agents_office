@@ -26,9 +26,13 @@ CODING_GROQ = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
 # The Developer agent asks this one first (a paid OpenRouter model); the free ones above take over if it cannot.
 # Set CODING_LEAD to an empty value to use only free models.
 CODING_LEAD = os.getenv("CODING_LEAD", "moonshotai/kimi-k3.2-flash")
-# A cheap paid Llama on OpenRouter: the planning agents ask it when the Groq models are at their limit.
-# Set PAID_BACKUP to an empty value to use only free models for planning.
-PAID_BACKUP = os.getenv("PAID_BACKUP", "meta-llama/llama-4-scout")
+# Paid Llama models on OpenRouter: the planning agents ask them, in this order, when the Groq models are at their
+# limit. llama-guard is left out: it only answers "safe" or "unsafe". Set PAID_BACKUP to a comma-separated list,
+# or to an empty value to use only free models for planning.
+PAID_BACKUPS = [name.strip() for name in os.getenv("PAID_BACKUP", ",".join((
+    "meta-llama/llama-4-scout", "meta-llama/llama-3.1-8b-instruct", "meta-llama/llama-3.3-70b-instruct",
+    "meta-llama/llama-4-maverick", "meta-llama/llama-3.1-70b-instruct", "meta-llama/llama-3.2-3b-instruct",
+    "aion-labs/aion-rp-llama-3.1-8b"))).split(",") if name.strip()]
 
 HOST, PORT = "127.0.0.1", 8000
 

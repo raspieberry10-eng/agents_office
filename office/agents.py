@@ -10,7 +10,6 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.rate_limiters import InMemoryRateLimiter
 from langchain_core.runnables import RunnableLambda
 from langchain_openai import ChatOpenAI
-from openai import APIError
 
 from . import config
 
@@ -25,7 +24,7 @@ def make_model(name, key, base_url=config.BASE_URL):
         extra = {"max_tokens": 500, "reasoning_effort": "none"}  # free plan: under 1000 output tokens a minute
     if name == config.CODING_LEAD:  # paid: a cap on the answer keeps the cost of one call small
         extra = {"timeout": 60, "max_tokens": 4000, "extra_body": {"reasoning": {"effort": "low"}}}
-    if name == config.PAID_BACKUP:
+    if name in config.PAID_BACKUPS:
         extra = {"timeout": 60, "max_tokens": 2000}
     if name.endswith(":free"):
         extra = {"timeout": 90}  # some free models are slow; give up and try the next one
@@ -34,7 +33,7 @@ def make_model(name, key, base_url=config.BASE_URL):
 
 
 def with_switching(models):
-    """One model for the agents: when a model reaches its limit, carry on with the next one."""
+    """One model for the agents: when a model reaches its limit or fails in any way, carry on with the next one."""
     resting = {}  # model name -> time when it may be tried again
 
     def call(prompt):
@@ -46,13 +45,14 @@ def with_switching(models):
             turn = retries % len(ready) if ready else 0
             for name, model in ready[turn:] + ready[:turn]:
                 try:
-                    return model.invoke(prompt)
-                except APIError as e:
-                    # a bad key cannot be fixed by another Groq model; anything else can
-                    if getattr(e, "status_code", None) in (401, 403) and not name.endswith(":free") and name not in (config.CODING_LEAD, config.PAID_BACKUP):
-                        raise
-                    daily = "per day" in str(e)
-                    resting[name] = time.time() + (600 if daily else 30)
+                    answer = model.invoke(prompt)
+                    if not remove_thinking(str(answer.content)):
+                        raise ValueError("empty answer")
+                    return answer
+                except Exception as e:  # a limit, a bad key, no reply or an unreadable one: another model can still answer
+                    status = getattr(e, "status_code", None)
+                    long_rest = "per day" in str(e) or status in (401, 402, 403, 404)  # not over in half a minute
+                    resting[name] = time.time() + (600 if long_rest else 30)
                     error = e
                     print(f"{name}: {type(e).__name__}, switching model", flush=True)
             wait = min(resting.values()) - time.time()
@@ -79,9 +79,9 @@ def get_llm(coding=False, fast=False, lead=False, long=False):
     free = [(name, make_model(name, backup_key, config.BACKUP_URL))
             for name in (config.CODING_MODELS if coding else config.BACKUP_MODELS)]
     order = free + groq if coding and not fast else groq + free
-    if config.PAID_BACKUP and not coding:  # after Groq, before the free ones that are often busy
-        paid = (config.PAID_BACKUP, make_model(config.PAID_BACKUP, backup_key, config.BACKUP_URL))
-        order = groq + [paid] + free
+    if config.PAID_BACKUPS and not coding:  # after Groq, before the free ones that are often busy
+        paid = [(name, make_model(name, backup_key, config.BACKUP_URL)) for name in config.PAID_BACKUPS]
+        order = groq + paid + free
     if lead and config.CODING_LEAD:
         order = [(config.CODING_LEAD, make_model(config.CODING_LEAD, backup_key, config.BACKUP_URL))] + order
     return with_switching(order)
