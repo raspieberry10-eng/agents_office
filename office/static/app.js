@@ -89,6 +89,7 @@ function showTasks(tasks) {
         <div class="tag">Task from CEO</div><div class="task">${md(tasks[k])}</div>
         <div class="answer"><div class="tag g">${k} answer</div>
           <div class="ans"><div class="sk" style="width:80%"></div><div class="sk" style="width:55%"></div></div></div>
+        ${k === "CMO" ? '<div id="marketing"></div>' : ""}
         <div class="hint">Specialist notes (click a name to open)</div>
         <div class="team">${team(k).map(s => `<details class="note" id="t-${s.id}"><summary>${s.name}</summary>
           <div class="wait">Waiting for this agent&hellip;</div></details>`).join("")}</div>
@@ -377,7 +378,7 @@ async function run() {
   if (!objective) return $("obj").focus();      // nothing typed yet: put the cursor in the box
   $("go").disabled = true;
   document.querySelector("main").classList.remove("finished");
-  $("err").textContent = ""; $("grid").innerHTML = ""; $("final").innerHTML = ""; $("marketing").innerHTML = ""; $("tabs").innerHTML = "";
+  $("err").textContent = ""; $("grid").innerHTML = ""; $("final").innerHTML = ""; $("tabs").innerHTML = "";
   $("talk").innerHTML = ""; $("approvals").innerHTML = "";
   ["OWNER", "CEO", ...Object.keys(DEPARTMENTS), ...SPECIALISTS.map(s => s.id)].forEach(k => { setStatus(k, "", "&nbsp;"); lineState[k] = ""; });
   hideTeam();

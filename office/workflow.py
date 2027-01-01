@@ -205,23 +205,24 @@ def build_office(emit, run_id):
         ceo = make_agent("CEO", "Write the report to the owner as exactly 5 bullets, one per department in this "
                                 "order: COO, CFO, CSO, CTO, CMO. Start each bullet with the role in bold. Max 20 "
                                 "words per bullet, simple words. Each bullet says what that department will do, "
-                                "never what is missing.")
+                                "never what is missing. The CMO bullet is one short line of at most 15 words.")
         answers = {role: r["answer"] for role, r in state["departments"].items()}
-        # written beside the report, so the run takes no longer
+        # the Marketing Plan is written first, so the CMO line of the report says the same as the plan
         side = ThreadPoolExecutor(1)
-        notes = f"{answers}"
-        planned = side.submit(marketing.write, state["objective"], notes, standing("CMO"))
+        planned = side.submit(marketing.write, state["objective"], f"{answers}", standing("CMO"))
         side.shutdown(wait=False)
-        written = work("REPORT", ceo, f"Objective: {state['objective']}\nDepartment answers: {answers}\n"
-                                   f"Messages between departments: {state['messages']}", stage="report",
-                    spare="\n".join(f"- **{role}:** {' '.join(a.split())[:160]}" for role, a in answers.items()))
-        try:
-            found = planned.result(timeout=max(STOP_AT["report"] - (time.time() - started), 1) if online else None)
+        try:  # online, 15 seconds are kept for the report itself
+            found = planned.result(timeout=max(STOP_AT["report"] - 15 - (time.time() - started), 1) if online else None)
         except TooSlow:
             found = None
         except Exception as e:
             errors.record("marketing plan", e)
             found = None
+        if found:
+            answers["CMO"] = f"{found['plan']['summary']} Message: {found['plan']['message']}"
+        written = work("REPORT", ceo, f"Objective: {state['objective']}\nDepartment answers: {answers}\n"
+                                   f"Messages between departments: {state['messages']}", stage="report",
+                    spare="\n".join(f"- **{role}:** {' '.join(a.split())[:160]}" for role, a in answers.items()))
         emit({"type": "marketing", "parts": marketing.PARTS, **(found or {"plan": None})})
         return written
 
