@@ -73,10 +73,14 @@ def _change_content(old, instruction, developer, reviewer, say):
     """A React app: the Developer agent rewrites the content the components show."""
     task = (f"The Owner asks: {instruction}\nHere is content.json of the website:\n{old}\nReply with the whole updated "
             f'JSON and nothing else, with the same shape. Change only what was asked. "theme" is one of '
-            f'{", ".join(react_site.THEMES)}. A banner line goes in "notice".')
+            f'{", ".join(react_site.THEMES)}. "look" is the design, one of {", ".join(react_site.LOOKS)}. '
+            'A banner line goes in "notice".')
     say("Developer agent is changing the content of the React app...")
     new = project.make_file(developer, reviewer, "content.json", task, react_site.clean, lambda content: [], say,
                             fallback={})
+    for key in ("look", "layout"):  # a forgotten design stays as it was
+        if new and key in json.loads(old):
+            new.setdefault(key, json.loads(old)[key])
     if not new or new == json.loads(old):
         raise RuntimeError("nothing was changed, try saying it in another way")
     say("Done: content.json, checks passed", json.dumps(new, indent=2))

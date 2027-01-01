@@ -10,6 +10,16 @@ from pathlib import Path
 
 TEMPLATE = Path(__file__).parent / "react_template"
 THEMES = ("emerald", "indigo", "rose", "amber", "sky")
+LOOKS = ("classic", "split", "editorial", "bold", "soft")  # the style: font, shapes and section order
+HEROES = ("center", "left", "split", "cards")  # how the top of the home page is laid out
+CARDS = ("grid", "rows", "tiles")  # how cards are laid out
+DESIGNS = 60  # different combinations before one comes back
+
+
+def design(n):
+    """The design number n. The next number changes the style, the top and the cards, all three."""
+    return {"look": LOOKS[n % len(LOOKS)],
+            "layout": {"n": n % DESIGNS, "hero": HEROES[n % len(HEROES)], "cards": CARDS[n % len(CARDS)]}}
 CONTENT = "src/content.json"
 
 TASK = """Goal: {goal}
@@ -71,6 +81,11 @@ def clean(answer):
                     for f in raw.get("faq", []) if isinstance(f, dict) and _text(f.get("q")) and _text(f.get("a"))][:8],
             "contact": {"title": _text(contact.get("title"), 80) or "Contact us", "text": _text(contact.get("text"))},
         }
+        if raw.get("look") in LOOKS:
+            out["look"] = raw["look"]
+        shape = raw.get("layout")
+        if isinstance(shape, dict) and shape.get("hero") in HEROES and shape.get("cards") in CARDS:
+            out["layout"] = {"n": int(shape.get("n") or 0), "hero": shape["hero"], "cards": shape["cards"]}
         needed = (out["brand"], out["hero"]["title"], out["services"], out["highlights"])
         return out if all(needed) else None
     except (AttributeError, ValueError, KeyError, TypeError):

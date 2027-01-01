@@ -35,7 +35,7 @@ export default function App() {
   };
   const links = [["", "Home"], ["about", "About"], ["services", "Services"], ["contact", "Contact"]];
   return (
-    <div className={`theme-${content.theme}`}>
+    <div className={`theme-${content.theme} look-${content.look || "classic"} hero-${content.layout?.hero || "center"} cards-${content.layout?.cards || "grid"}`}>
       <header className="bar">
         <a className="brand" href="#/">{content.brand}</a>
         <button className="burger" aria-label="Menu" aria-expanded={open} onClick={() => setOpen(!open)}>&#9776;</button>

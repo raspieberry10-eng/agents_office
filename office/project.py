@@ -245,6 +245,18 @@ def features(mode, design=None):
     return "it only shows information."
 
 
+def next_design():
+    """The number after the design of the newest project, so two websites in a row never look the same."""
+    token = os.getenv("GITHUB_TOKEN")
+    try:
+        repos = _api("https://api.github.com/user/repos?sort=created&per_page=30", token)
+        newest = next(r["full_name"] for r in repos if r["name"].startswith("office-run-"))
+        got = _api(f"https://api.github.com/repos/{newest}/contents/src/content.json", token)
+        return int(json.loads(base64.b64decode(got["content"]))["layout"]["n"]) + 1
+    except Exception:  # no earlier project to follow
+        return secrets.randbelow(react_site.DESIGNS)
+
+
 def write_content(developer, reviewer, goal, report, say=quiet, limit=None, can="it only shows information."):
     """The Developer agent writes what the React app shows, and picks its colours."""
     say("Developer agent is writing the content of the React app...")
@@ -253,7 +265,10 @@ def write_content(developer, reviewer, goal, report, say=quiet, limit=None, can=
     work = lambda: make_file(developer, reviewer, "content.json", task, react_site.clean, lambda content: [],
                              say, fallback=spare)
     content = in_time({"the content": (work, spare)}, limit, say)["the content"]
-    say(f"Done: content for {content['brand']}, {content['theme']} theme", json.dumps(content, indent=2))
+    content.update(react_site.design(next_design()))  # chosen here: a model tends to pick the same one every time
+    say(f"Done: content for {content['brand']}, {content['theme']} theme, {content['look']} design, "
+        f"{content['layout']['hero']} layout",
+        json.dumps(content, indent=2))
     return content
 
 
