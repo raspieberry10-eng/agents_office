@@ -9,7 +9,7 @@ from langchain_core.exceptions import OutputParserException
 from langchain_core.output_parsers import JsonOutputParser
 from langchain_core.runnables import RunnableLambda, RunnableParallel, RunnablePassthrough
 
-from . import cloud, db, errors, mcp, research
+from . import cloud, db, errors, marketing, mcp, research
 from .agents import make_agent
 from .config import HEADS, SPECIALISTS
 
@@ -207,9 +207,23 @@ def build_office(emit, run_id):
                                 "words per bullet, simple words. Each bullet says what that department will do, "
                                 "never what is missing.")
         answers = {role: r["answer"] for role, r in state["departments"].items()}
-        return work("REPORT", ceo, f"Objective: {state['objective']}\nDepartment answers: {answers}\n"
+        # written beside the report, so the run takes no longer
+        side = ThreadPoolExecutor(1)
+        notes = f"{answers}"
+        planned = side.submit(marketing.write, state["objective"], notes, standing("CMO"))
+        side.shutdown(wait=False)
+        written = work("REPORT", ceo, f"Objective: {state['objective']}\nDepartment answers: {answers}\n"
                                    f"Messages between departments: {state['messages']}", stage="report",
                     spare="\n".join(f"- **{role}:** {' '.join(a.split())[:160]}" for role, a in answers.items()))
+        try:
+            found = planned.result(timeout=max(STOP_AT["report"] - (time.time() - started), 1) if online else None)
+        except TooSlow:
+            found = None
+        except Exception as e:
+            errors.record("marketing plan", e)
+            found = None
+        emit({"type": "marketing", "parts": marketing.PARTS, **(found or {"plan": None})})
+        return written
 
     return (RunnablePassthrough.assign(tasks=RunnableLambda(plan))
             | RunnablePassthrough.assign(departments=RunnableParallel({role: department(role) for role in HEADS}))

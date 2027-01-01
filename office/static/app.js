@@ -116,7 +116,22 @@ function onExtra(e) {                // reviews, messages between departments, a
     $("talk").firstChild.insertAdjacentHTML("beforeend",
       `<div class="msg"><b>${e.from} &rarr; ${e.to}:</b> ${md(e.question)}<div class="reply">${bullets(e.reply)}</div></div>`);
   }
+  if (e.type === "marketing") showMarketing(e);
   if (e.type === "approvals") { current.team = e.team; showApprovals(e.items); }
+}
+
+function showMarketing(e) {
+  const plan = e.plan;
+  const list = rows => `<ul>${rows.map(r => `<li>${esc(r)}</li>`).join("")}</ul>`;
+  const table = rows => `<div class="scroll"><table><tr><th>Who</th><th>Offer</th><th>Strength</th><th>Weakness</th></tr>
+    ${rows.map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${esc(r.offer)}</td><td>${esc(r.strength)}</td><td>${esc(r.weakness)}</td></tr>`).join("")}</table></div>`;
+  const boxes = parts => `<div class="swot">${parts.map(p => `<div><b>${esc(p.title)}</b>${list(p.points)}</div>`).join("")}</div>`;
+  const body = !plan ? '<p class="muted">The marketing plan could not be written: the AI models did not answer in time.</p>'
+    : Object.entries(e.parts).filter(([key]) => plan[key] && plan[key].length).map(([key, title], i) =>
+        `<h4>${i + 1}. ${esc(title)}</h4>` + (key === "comparison" ? table(plan[key]) : key === "swot" ? boxes(plan[key])
+          : typeof plan[key] === "string" ? `<p>${esc(plan[key])}</p>` : list(plan[key]))).join("")
+      + (e.sources && e.sources.length ? `<p class="muted">Sources: ${esc(e.sources.join(", "))}</p>` : "");
+  $("marketing").innerHTML = `<div class="card plan"><h3>CMO &rarr; Owner: Marketing Plan</h3>${body}</div>`;
 }
 
 function showApprovals(items) {
@@ -362,7 +377,7 @@ async function run() {
   if (!objective) return $("obj").focus();      // nothing typed yet: put the cursor in the box
   $("go").disabled = true;
   document.querySelector("main").classList.remove("finished");
-  $("err").textContent = ""; $("grid").innerHTML = ""; $("final").innerHTML = ""; $("tabs").innerHTML = "";
+  $("err").textContent = ""; $("grid").innerHTML = ""; $("final").innerHTML = ""; $("marketing").innerHTML = ""; $("tabs").innerHTML = "";
   $("talk").innerHTML = ""; $("approvals").innerHTML = "";
   ["OWNER", "CEO", ...Object.keys(DEPARTMENTS), ...SPECIALISTS.map(s => s.id)].forEach(k => { setStatus(k, "", "&nbsp;"); lineState[k] = ""; });
   hideTeam();
