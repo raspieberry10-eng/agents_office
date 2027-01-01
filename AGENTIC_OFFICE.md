@@ -4,7 +4,7 @@
 
 ## Summary
 
-Agentic Office is a virtual company of **33 AI agents**. The Owner gives one goal, the agents plan it by department, and the Owner receives one report. After the Owner's approval it can create a results file, and build and publish a simple website that collects orders.
+Agentic Office is a virtual company of **34 AI agents**. The Owner gives one goal, the agents plan it by department, and the Owner receives one report. After the Owner's approval it can create a results file, and build and publish a simple website that collects orders.
 
 **Stage:** working prototype. It is not yet ready for real users.
 

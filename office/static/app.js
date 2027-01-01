@@ -90,7 +90,7 @@ function showTasks(tasks) {
         <div class="answer"><div class="tag g">${k} answer</div>
           <div class="ans"><div class="sk" style="width:80%"></div><div class="sk" style="width:55%"></div></div></div>
         <div class="hint">Specialist notes (click a name to open)</div>
-        ${k === "CMO" ? '<div id="marketing"></div>' : ""}
+        
         <div class="team">${team(k).map(s => `<details class="note" id="t-${s.id}"><summary>${s.name}</summary>
           <div class="wait">Waiting for this agent&hellip;</div></details>`).join("")}</div>
       </section>`);
@@ -132,7 +132,11 @@ function showMarketing(e) {
         `<h4>${i + 1}. ${esc(title)}</h4>` + (key === "comparison" ? table(plan[key]) : key === "swot" ? boxes(plan[key])
           : typeof plan[key] === "string" ? `<p>${esc(plan[key])}</p>` : list(plan[key]))).join("")
       + (e.sources && e.sources.length ? `<p class="muted">Sources: ${esc(e.sources.join(", "))}</p>` : "");
-  $("marketing").innerHTML = `<details class="note plan"><summary>CMO &rarr; Owner: Marketing Plan</summary>${body}</details>`;
+  const note = $("t-MPLAN");                  // the plan is the note of the marketing team's seventh agent
+  if (!note) return;
+  const title = note.querySelector("summary").outerHTML;
+  note.classList.add("plan");
+  note.innerHTML = title + body;
 }
 
 function showApprovals(items) {

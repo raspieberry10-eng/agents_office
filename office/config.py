@@ -26,6 +26,9 @@ CODING_GROQ = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
 # The Developer agent asks this one first (a paid OpenRouter model); the free ones above take over if it cannot.
 # Set CODING_LEAD to an empty value to use only free models.
 CODING_LEAD = os.getenv("CODING_LEAD", "moonshotai/kimi-k3.2-flash")
+# A cheap paid Llama on OpenRouter: the planning agents ask it when the Groq models are at their limit.
+# Set PAID_BACKUP to an empty value to use only free models for planning.
+PAID_BACKUP = os.getenv("PAID_BACKUP", "meta-llama/llama-4-scout")
 
 HOST, PORT = "127.0.0.1", 8000
 
@@ -43,7 +46,7 @@ HEADS = {
 # Short label shown in the dashboard under each head.
 DEPARTMENTS = {"COO": "Operations", "CFO": "Finance", "CSO": "Strategy", "CTO": "Technology", "CMO": "Marketing"}
 
-# The 27 specialists: id -> (name, head, job). Those under the same head work in the order listed,
+# The 28 specialists: id -> (name, head, job). Those under the same head work in the order listed,
 # and each one sees the notes of the ones before (Architect -> Developer -> QA).
 SPECIALISTS = {
     "OFFICE": ("Office Manager", "COO", "office processes and records"),
@@ -73,6 +76,7 @@ SPECIALISTS = {
     "MKTR": ("Marketing Research Agent", "CMO", "audiences, feedback and campaign insights"),
     "ADS": ("Advertising Agent", "CMO", "advertising campaigns"),
     "BRAND": ("Brand Manager Agent", "CMO", "brand positioning and guidelines"),
+    "MPLAN": ("Marketing Plan Agent", "CMO", "the full marketing plan, with a comparison with competitors"),
 }
 
 RETRY_MARK = "failed these checks"  # in a task that is asked again

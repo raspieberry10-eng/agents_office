@@ -120,6 +120,8 @@ def build_office(emit, run_id):
         return tasks
 
     # 2. specialists work one after another; their head reviews, may send one back, and answers
+    plans = {}  # the Marketing Plan, once its agent has written it
+
     def department(role):
         def run(state):
             objective, task = state["objective"], state["tasks"][role]
@@ -129,9 +131,36 @@ def build_office(emit, run_id):
             def all_notes():
                 return "\n".join(f"{members[s][0]}: {n}" for s, n in notes.items()) or "none"
 
+            def write_plan(sid):
+                """The seventh marketing agent: it turns the others' notes into the Marketing Plan."""
+                emit({"id": sid, "status": "start"})
+                db.set_task(run_id, sid, "IN_PROGRESS")
+                found = None
+                try:
+                    side = ThreadPoolExecutor(1)
+                    due = side.submit(marketing.write, objective,
+                                      f"Task from the CEO: {task}\nMarketing agents' notes:\n{all_notes()}",
+                                      standing("CMO") + standing(sid))
+                    side.shutdown(wait=False)
+                    found = due.result(timeout=max(STOP_AT["head"] - (time.time() - started), 1) if online else None)
+                except TooSlow:
+                    db.log(run_id, sid, "skipped", SHORT)
+                except Exception as e:
+                    errors.record("marketing plan", e)
+                shown = f"- {found['plan']['summary']}\n- {found['plan']['message']}" if found else SHORT
+                if found:
+                    plans[role] = found["plan"]
+                    notes[sid] = shown
+                db.set_task(run_id, sid, "UNDER_REVIEW" if found else "FAILED", result=shown)
+                emit({"id": sid, "status": "done", "out": shown})
+                emit({"type": "marketing", "parts": marketing.PARTS, **(found or {"plan": None})})
+
             def ask_specialist(sid, feedback=""):
+                if sid == "MPLAN":
+                    return write_plan(sid)
                 name, _, job = members[sid]
-                agent = make_agent(f"{name}, reporting to the {role} (your job: {job})")
+                agent = make_agent(f"{name}, reporting to the {role} (your job: {job})",
+                                   "Answer in 5 short bullets, one per line, each at most 15 words.")
                 found, sources = research.for_agent(sid, objective)
                 cite = (lambda text: f"{text}\nSources: {', '.join(sources)}") if sources else None
                 notes[sid] = work(sid, agent, specialist_task(objective, task, job, all_notes(), feedback) + found + standing(sid),
@@ -158,7 +187,7 @@ def build_office(emit, run_id):
             data = parse_json(raw)
 
             redo = data.get("redo") if isinstance(data.get("redo"), dict) else {}
-            target = next((sid for sid, s in members.items() if s[0] == redo.get("agent")), None)
+            target = next((sid for sid, s in members.items() if s[0] == redo.get("agent") and sid != "MPLAN"), None)
             revised = ""
             for sid in members:
                 if sid != target:
@@ -173,7 +202,13 @@ def build_office(emit, run_id):
                 revised = f"\nRevised after review, {members[target][0]}: {notes[target]}"
 
             ask = data.get("ask") if isinstance(data.get("ask"), dict) else None
-            return {"answer": to_answer(raw) + revised, "ask": ask, "notes": all_notes()}
+            plan = plans.get(role)
+            if plan:  # the CMO answer box says what the plan says
+                shown = f"- {plan['summary']}\n- {plan['message']}"
+                db.set_task(run_id, role, "COMPLETED", result=shown)
+                emit({"id": role, "status": "done", "out": shown})
+                return {"answer": shown, "ask": ask, "plan": plan}
+            return {"answer": to_answer(raw) + revised, "ask": ask}
         return RunnableLambda(run)
 
     # 3. heads ask each other questions, through a permission check
@@ -208,28 +243,13 @@ def build_office(emit, run_id):
                                 "never what is missing. The CMO bullet is one plain sentence of at most 15 words that anyone understands: which customers we "
                                 "want and where we will advertise. No marketing words such as branding, premium or positioning.")
         answers = {role: r["answer"] for role, r in state["departments"].items()}
-        # the Marketing Plan is written first, so the CMO line of the report says the same as the plan
-        side = ThreadPoolExecutor(1)
-        team = f"Marketing agents' notes:\n{state['departments']['CMO']['notes']}\nDepartment answers: {answers}"
-        planned = side.submit(marketing.write, state["objective"], team, standing("CMO"))
-        side.shutdown(wait=False)
-        try:  # online, 15 seconds are kept for the report itself
-            found = planned.result(timeout=max(STOP_AT["report"] - 15 - (time.time() - started), 1) if online else None)
-        except TooSlow:
-            found = None
-        except Exception as e:
-            errors.record("marketing plan", e)
-            found = None
-        if found:
-            plan = found["plan"]
-            shown = f"- {plan['summary']}\n- {plan['message']}"  # the CMO answer box says what the plan says
-            db.set_task(run_id, "CMO", "COMPLETED", result=shown)
-            emit({"id": "CMO", "status": "done", "out": shown})
-            answers["CMO"] = f"Customers: {'; '.join(plan['customers'])}. Where we advertise: {', '.join(plan['channels'])}."
+        plan = state["departments"]["CMO"].get("plan")
+        if plan:  # the CMO line of the report comes from the Marketing Plan
+            answers["CMO"] = (f"Customers: {'; '.join(plan['customers'])}. "
+                              f"Where we advertise: {', '.join(plan['channels'])}.")
         written = work("REPORT", ceo, f"Objective: {state['objective']}\nDepartment answers: {answers}\n"
                                    f"Messages between departments: {state['messages']}", stage="report",
                     spare="\n".join(f"- **{role}:** {' '.join(a.split())[:160]}" for role, a in answers.items()))
-        emit({"type": "marketing", "parts": marketing.PARTS, **(found or {"plan": None})})
         return written
 
     return (RunnablePassthrough.assign(tasks=RunnableLambda(plan))

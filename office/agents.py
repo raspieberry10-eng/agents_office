@@ -25,6 +25,8 @@ def make_model(name, key, base_url=config.BASE_URL):
         extra = {"max_tokens": 500, "reasoning_effort": "none"}  # free plan: under 1000 output tokens a minute
     if name == config.CODING_LEAD:  # paid: a cap on the answer keeps the cost of one call small
         extra = {"timeout": 60, "max_tokens": 4000, "extra_body": {"reasoning": {"effort": "low"}}}
+    if name == config.PAID_BACKUP:
+        extra = {"timeout": 60, "max_tokens": 2000}
     if name.endswith(":free"):
         extra = {"timeout": 90}  # some free models are slow; give up and try the next one
     return ChatOpenAI(model=name, base_url=base_url, api_key=key, rate_limiter=limiter,
@@ -47,7 +49,7 @@ def with_switching(models):
                     return model.invoke(prompt)
                 except APIError as e:
                     # a bad key cannot be fixed by another Groq model; anything else can
-                    if getattr(e, "status_code", None) in (401, 403) and not name.endswith(":free") and name != config.CODING_LEAD:
+                    if getattr(e, "status_code", None) in (401, 403) and not name.endswith(":free") and name not in (config.CODING_LEAD, config.PAID_BACKUP):
                         raise
                     daily = "per day" in str(e)
                     resting[name] = time.time() + (600 if daily else 30)
@@ -77,6 +79,9 @@ def get_llm(coding=False, fast=False, lead=False, long=False):
     free = [(name, make_model(name, backup_key, config.BACKUP_URL))
             for name in (config.CODING_MODELS if coding else config.BACKUP_MODELS)]
     order = free + groq if coding and not fast else groq + free
+    if config.PAID_BACKUP and not coding:  # after Groq, before the free ones that are often busy
+        paid = (config.PAID_BACKUP, make_model(config.PAID_BACKUP, backup_key, config.BACKUP_URL))
+        order = groq + [paid] + free
     if lead and config.CODING_LEAD:
         order = [(config.CODING_LEAD, make_model(config.CODING_LEAD, backup_key, config.BACKUP_URL))] + order
     return with_switching(order)

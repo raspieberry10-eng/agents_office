@@ -40,7 +40,7 @@ CEO plans -> five departments in parallel (specialists, then the head reviews an
 - **Tools** (`office/tools.py`): after one approval, four agents write one file (`office-results.md`). Nothing is executed or sent.
 - **History**: runs and an activity log. Stored in `data/office.db`; on Vercel in `/tmp`, so it is temporary there.
 
-33 agent roles from the blueprint: CEO, 5 department heads and 27 specialists (listed in `office/config.py`).
+34 agent roles: CEO, 5 department heads and 28 specialists (listed in `office/config.py`).
 
 ## Not built yet
 

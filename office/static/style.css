@@ -214,3 +214,5 @@ border-left:1px solid var(--line);box-shadow:-20px 0 50px rgba(0,0,0,.45);paddin
 .plan .swot{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .plan .swot>div{border:1px solid var(--line);border-radius:8px;padding:10px 12px}
 @media(max-width:620px){.plan .swot{grid-template-columns:1fr}}
+.note.plan>h4,.note.plan>p,.note.plan>ul,.note.plan>div{margin-left:16px;margin-right:16px}
+.note.plan[open]{padding-bottom:12px}
