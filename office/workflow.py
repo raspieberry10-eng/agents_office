@@ -173,7 +173,7 @@ def build_office(emit, run_id):
                 revised = f"\nRevised after review, {members[target][0]}: {notes[target]}"
 
             ask = data.get("ask") if isinstance(data.get("ask"), dict) else None
-            return {"answer": to_answer(raw) + revised, "ask": ask}
+            return {"answer": to_answer(raw) + revised, "ask": ask, "notes": all_notes()}
         return RunnableLambda(run)
 
     # 3. heads ask each other questions, through a permission check
@@ -210,7 +210,8 @@ def build_office(emit, run_id):
         answers = {role: r["answer"] for role, r in state["departments"].items()}
         # the Marketing Plan is written first, so the CMO line of the report says the same as the plan
         side = ThreadPoolExecutor(1)
-        planned = side.submit(marketing.write, state["objective"], f"{answers}", standing("CMO"))
+        team = f"Marketing agents' notes:\n{state['departments']['CMO']['notes']}\nDepartment answers: {answers}"
+        planned = side.submit(marketing.write, state["objective"], team, standing("CMO"))
         side.shutdown(wait=False)
         try:  # online, 15 seconds are kept for the report itself
             found = planned.result(timeout=max(STOP_AT["report"] - 15 - (time.time() - started), 1) if online else None)
@@ -221,6 +222,9 @@ def build_office(emit, run_id):
             found = None
         if found:
             plan = found["plan"]
+            shown = f"- {plan['summary']}\n- {plan['message']}"  # the CMO answer box says what the plan says
+            db.set_task(run_id, "CMO", "COMPLETED", result=shown)
+            emit({"id": "CMO", "status": "done", "out": shown})
             answers["CMO"] = f"Customers: {'; '.join(plan['customers'])}. Where we advertise: {', '.join(plan['channels'])}."
         written = work("REPORT", ceo, f"Objective: {state['objective']}\nDepartment answers: {answers}\n"
                                    f"Messages between departments: {state['messages']}", stage="report",
