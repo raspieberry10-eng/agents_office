@@ -64,12 +64,13 @@ def with_switching(models):
     return RunnableLambda(call)
 
 
-@lru_cache(maxsize=4)
-def get_llm(coding=False, fast=False, lead=False):
+@lru_cache(maxsize=8)
+def get_llm(coding=False, fast=False, lead=False, long=False):
     key = os.environ.get(config.API_KEY_ENV)
     if not key:
         raise RuntimeError(f"Set the {config.API_KEY_ENV} environment variable first.")
-    groq = [(name, make_model(name, key)) for name in (config.CODING_GROQ if coding else config.MODELS)]
+    groq = [(name, make_model(name, key)) for name in (config.CODING_GROQ if coding else config.MODELS)
+            if not (long and "qwen" in name)]  # its answers are cut at 500 tokens: too short for a long one
     backup_key = os.environ.get(config.BACKUP_KEY_ENV)
     if not backup_key:
         return with_switching(groq)
@@ -86,9 +87,9 @@ def remove_thinking(text):
     return re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
 
 
-def make_agent(role, style="Answer in 2 short bullets.", coding=False, fast=False, lead=False):
+def make_agent(role, style="Answer in 2 short bullets.", coding=False, fast=False, lead=False, long=False):
     """Return a runnable: .invoke({"task": "..."}) -> text answer."""
     # the instructions are passed as a ready message, so braces in them (JSON examples) stay as written
     prompt = ChatPromptTemplate.from_messages(
         [SystemMessage(content=f'You are the {role}. {style}{config.RULES}'), ('human', '{task}')])
-    return prompt | get_llm(coding, fast, lead) | StrOutputParser() | remove_thinking
+    return prompt | get_llm(coding, fast, lead, long) | StrOutputParser() | remove_thinking
