@@ -59,7 +59,7 @@ def build_office(emit, run_id):
     """Return a chain: .invoke({"objective": "..."}). `emit(event)` is told what happens, as it happens."""
     started = time.time()
     online = bool(os.getenv("VERCEL"))
-    pool = ThreadPoolExecutor(12) if online else None
+    pool = ThreadPoolExecutor(24) if online else None
 
     def ask(agent, task, stage):
         """One model call. Online it is given up when the time of its stage is over."""
@@ -129,7 +129,7 @@ def build_office(emit, run_id):
             notes = {}
 
             def all_notes():
-                return "\n".join(f"{members[s][0]}: {n}" for s, n in notes.items()) or "none"
+                return "\n".join(f"{members[s][0]}: {n}" for s, n in list(notes.items())) or "none"
 
             def write_plan(sid):
                 """The seventh marketing agent: it turns the others' notes into the Marketing Plan."""
@@ -147,13 +147,14 @@ def build_office(emit, run_id):
                     db.log(run_id, sid, "skipped", SHORT)
                 except Exception as e:
                     errors.record("marketing plan", e)
-                shown = f"- {found['plan']['summary']}\n- {found['plan']['message']}" if found else SHORT
-                if found:
-                    plans[role] = found["plan"]
-                    notes[sid] = shown
-                db.set_task(run_id, sid, "UNDER_REVIEW" if found else "FAILED", result=shown)
+                if not found:  # never an empty box: a shorter plan is made from the team's notes
+                    found = {"plan": marketing.from_notes(objective, notes), "sources": []}
+                shown = f"- {found['plan']['summary']}\n- {found['plan']['message']}"
+                plans[role] = found["plan"]
+                notes[sid] = shown
+                db.set_task(run_id, sid, "UNDER_REVIEW", result=shown)
                 emit({"id": sid, "status": "done", "out": shown})
-                emit({"type": "marketing", "parts": marketing.PARTS, **(found or {"plan": None})})
+                emit({"type": "marketing", "parts": marketing.PARTS, **found})
 
             def ask_specialist(sid, feedback=""):
                 if sid == "MPLAN":
@@ -166,8 +167,13 @@ def build_office(emit, run_id):
                 notes[sid] = work(sid, agent, specialist_task(objective, task, job, all_notes(), feedback) + found + standing(sid),
                                   finished="UNDER_REVIEW", show=cite)
 
-            for sid in members:
-                ask_specialist(sid)
+            if online and role == "CMO":  # six agents in turn left no time for the plan: online they work together
+                with ThreadPoolExecutor(6) as team:
+                    list(team.map(ask_specialist, [sid for sid in members if sid != "MPLAN"]))
+                ask_specialist("MPLAN")
+            else:
+                for sid in members:
+                    ask_specialist(sid)
 
             others = ", ".join(r for r in HEADS if r != role)
             head = make_agent(HEADS[role], (
@@ -215,10 +221,10 @@ def build_office(emit, run_id):
     def collaborate(state):
         sent = []
         for sender, result in state["departments"].items():
-            ask = result["ask"]
-            if not ask or len(sent) >= MAX_MESSAGES:
+            wanted = result["ask"]
+            if not wanted or len(sent) >= MAX_MESSAGES:
                 continue
-            receiver, question = str(ask.get("to", "")), str(ask.get("question", ""))[:300]
+            receiver, question = str(wanted.get("to", "")), str(wanted.get("question", ""))[:300]
             if not can_message(sender, receiver) or not question:
                 db.log(run_id, sender, "message blocked", f"to {receiver}")
                 continue

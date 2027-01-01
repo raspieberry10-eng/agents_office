@@ -52,6 +52,32 @@ def clean(answer):
         return None
 
 
+# which marketing agent's note fills which part of the short plan
+FROM_NOTES = {"customers": ("MKTR",), "channels": ("SOCIAL", "SEO"), "content": ("WRITER",), "campaigns": ("ADS",)}
+# used for a part whose agent did not answer in time: general steps, no facts about the business
+GENERAL = {"customers": ["People near the business who need this service"], "channels": ["Website", "Social media"],
+           "content": ["Posts that show what is offered"], "campaigns": ["Launch campaign for the new website"]}
+
+
+def from_notes(goal, notes):
+    """A shorter plan made without a model, for when the models are too slow: the Owner always gets a plan.
+    It has no competitor table or SWOT, which cannot be made from notes."""
+    def lines(agent):
+        note = notes.get(agent, "").split("\nSources:")[0]
+        found = (_text(re.sub(r"^\s*(?:[-*\u2022]|\d+[.)])\s*", "", line)) for line in note.splitlines())
+        return [line for line in found if line and not line.startswith("No answer in time")]
+
+    plan = {part: [line for a in agents for line in lines(a)][:4] or GENERAL[part]
+            for part, agents in FROM_NOTES.items()}
+    plan["summary"] = f"Short marketing plan from the team's notes for: {_text(goal, 200)}."
+    plan["message"] = (lines("BRAND") or ["Easy to reach and easy to order from"])[0]
+    plan["goals"] = ["Let local customers find the business online", "Turn visitors into enquiries and orders"]
+    plan["timeline"] = ["Week 1: put the website and social pages live", "Week 2: publish the first posts",
+                        "Week 3: start the launch campaign", "Week 4: check results and improve"]
+    plan["measure"] = ["Website visits", "Enquiries and orders"]
+    return {**plan, "comparison": [], "swot": []}
+
+
 def write(goal, notes, job=""):
     """{"plan": .., "sources": [..]}, or None when the models could not write a usable plan."""
     found, sources = research.search(f"{goal.split(' with ')[0]}: competing local businesses and what they offer customers")
