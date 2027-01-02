@@ -248,3 +248,4 @@ border-left:1px solid var(--line);box-shadow:-20px 0 50px rgba(0,0,0,.45);paddin
 #pick:not(:empty){margin-top:20px}#pick .card{margin-bottom:16px}
 #pick .q{display:flex;align-items:center;gap:16px;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}
 #pick .q span{flex:1}#pick .q label{display:flex;align-items:center;gap:6px;cursor:pointer;font-weight:600}#pick .q input{accent-color:var(--a)}
+#upload{margin:20px 0}#upload .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:12px 0 6px}#upload select,#upload input,#upload button{font:inherit;color:inherit;background:var(--card2);border:1px solid var(--line);border-radius:8px;padding:9px 12px}#upload button{cursor:pointer;font-weight:600}#upload button:hover{color:var(--a)}

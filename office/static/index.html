@@ -15,6 +15,11 @@
     <div class="chips" id="chips"><em>Try:</em></div>
   </section>
   <div id="pick"></div>
+  <div class="card" id="upload">
+    <b>Assign a job to an agent</b> <span class="muted">(upload a .md file)</span>
+    <div class="row"><select id="upAgent"></select><input type="file" id="upFile" accept=".md,.txt"><button id="upGo">Upload</button></div>
+    <span id="upNote" role="status"></span>
+  </div>
   <details class="card" id="jobs" hidden>
     <summary><b>Agent jobs</b> (saved once, remembered every run)</summary>
     <div class="change">

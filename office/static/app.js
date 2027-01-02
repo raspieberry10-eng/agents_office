@@ -743,6 +743,17 @@ async function init() {
   const config = await (await fetch("/api/config")).json();
   DEPARTMENTS = config.departments; SPECIALISTS = config.specialists; HEADS = config.heads;
   showJobs().catch(() => {});
+  $("upAgent").innerHTML = [["CEO", "CEO"], ...Object.keys(DEPARTMENTS).map(k => [k, `${k} - ${DEPARTMENTS[k]} head`]),
+    ...SPECIALISTS.map(s => [s.id, s.name])].map(([id, name]) => `<option value="${id}">${esc(name)}</option>`).join("");
+  $("upGo").onclick = async () => {
+    const file = $("upFile").files[0], note = $("upNote");
+    if (!file) return note.textContent = "Choose a .md file first.";
+    note.textContent = "Uploading...";
+    const res = await post("/api/roles", { agent: $("upAgent").value, text: await file.text() });
+    note.textContent = res.error ? `Error: ${res.error}`
+      : `Done. ${$("upAgent").selectedOptions[0].text} will follow ${file.name} from the next run.`;
+    if (!res.error) $("upFile").value = "";
+  };
   $("outBtn").hidden = !config.login;
   $("outBtn").onclick = async () => { await fetch("/api/logout", { method: "POST" }); forget(); location.replace("/login"); };
   for (const [k, v] of Object.entries(DEPARTMENTS))

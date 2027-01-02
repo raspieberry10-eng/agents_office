@@ -14,7 +14,7 @@ from .config import DELIVERABLES, HEADS, SPECIALISTS
 
 FOLDER = Path(__file__).parent / "roles"
 TAG = "agentic-office-role"
-LIMIT = 2500  # characters an agent reads: the free models take little text
+LIMIT = 6000  # characters an agent reads: the free models take little text
 
 CEO = ("Chief Executive Officer", "Owner", "turning the Owner's goal into tasks and reporting the result",
        "one task for each department and the final report to the Owner")
@@ -66,6 +66,21 @@ def save_output(run_id, agent, goal, result):
             encoding="utf-8")
     except OSError as e:  # the run never stops for a file
         errors.record(f"saving the work of {agent}", e)
+
+
+def put(agent, text):
+    """The Owner's own job file for one agent: kept on the memory server, and in the project on a laptop."""
+    text = str(text).replace("\r\n", "\n").strip()
+    if agent not in agents():
+        raise ValueError("unknown agent")
+    if not text or len(text) > LIMIT:
+        raise ValueError(f"the file must hold text, at most {LIMIT} characters")
+    if mcp.enabled():
+        mcp.call("create_memory", {"key": f"{TAG}-{agent}", "content": text, "tag": TAG})
+    elif os.getenv("VERCEL"):
+        raise ValueError("the memory server is not connected, so the file cannot be kept online")
+    if not os.getenv("VERCEL"):
+        (FOLDER / f"{agent}.md").write_text(text + "\n", encoding="utf-8")
 
 
 def upload():

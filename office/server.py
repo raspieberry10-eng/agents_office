@@ -7,7 +7,7 @@ from pathlib import Path
 from threading import Lock
 
 from .agents import make_agent, model_groups
-from . import auth, research, cloud, config, db, edit, errors, mail, mcp, site, tools, workflow
+from . import auth, research, cloud, config, db, edit, errors, mail, mcp, roles, site, tools, workflow
 
 STATIC = Path(__file__).parent / "static"
 FILES = {  # only these files can be requested
@@ -264,6 +264,14 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 errors.record("saving an agent's job", e)
                 return self._send(json.dumps({"error": str(e)[:200]}), "application/json", 500)
+            return self._send('{"ok": true}', "application/json")
+        if self.path == "/api/roles":
+            try:
+                body = self._body()
+                roles.put(str(body.get("agent", "")), body.get("text", ""))
+            except Exception as e:
+                errors.record("uploading a job file", e)
+                return self._send(json.dumps({"error": str(e)[:200]}), "application/json", 400)
             return self._send('{"ok": true}', "application/json")
         if self.path in ("/api/ask", "/api/email", "/api/suggest"):
             try:
