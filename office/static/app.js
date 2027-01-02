@@ -12,16 +12,56 @@ let SPECIALISTS = [];          // [{id, name, head}], in working order
 const team = head => SPECIALISTS.filter(s => s.head === head);
 const lineState = {};          // node id -> "", "on", "back", "ok"
 
-// ---------- the screen is kept in this browser, so a refresh does not empty it ----------
-const KEPT = "office-screen";
-let kept = null;                 // {goal, events, done: {tool: the result of an approved job}}
-function keep() {
-  try { localStorage.setItem(KEPT, JSON.stringify(kept)); } catch { /* full or blocked: only the refresh copy is lost */ }
+// ---------- runs are kept in this browser: the screen survives a refresh, and History can open a past run ----------
+const KEPT = "office-runs", NOW = "office-now", MOST = 15;
+let kept = null;                 // the run on screen: {at, goal, events, done: {tool: the result of an approved job}}
+function keptRuns() {
+  try { return JSON.parse(localStorage.getItem(KEPT)) || []; } catch { return []; }
+}
+function keep(run = kept) {
+  if (!run) return;
+  let all = keptRuns();
+  const at = all.findIndex(r => r.at === run.at);
+  if (at < 0) all.unshift(run); else all[at] = run;
+  all = all.slice(0, MOST);
+  while (all.length) {           // the browser's space is limited: the oldest run goes first
+    try { localStorage.setItem(KEPT, JSON.stringify(all)); if (kept) localStorage.setItem(NOW, kept.at); return; }
+    catch { all.pop(); }
+  }
+}
+// the database keeps a copy too, so a run can be opened on another computer
+function share(run) {
+  if (!run || !run.events.length) return;
+  let body = JSON.stringify(run);
+  if (body.length > 900000) body = body.replace(/<pre>[\s\S]*?<\/pre>/g, "<pre></pre>");  // the code written is the big part
+  fetch("/api/screen", { method: "POST", body }).catch(() => { /* this browser still has it */ });
+}
+async function openRun(at) {
+  if (!keptRuns().some(r => r.at === at)) {
+    const res = await fetch("/api/screen?at=" + at);
+    if (!res.ok) return alert("This page could not be loaded. Please try again.");
+    kept = await res.json();
+    keep();
+  }
+  restore(at);
+}
+// the one screen the earlier version kept: it gets the time of its run from History, then it is an ordinary saved run
+function adopt(runs) {
+  try {
+    const old = JSON.parse(localStorage.getItem("office-screen"));
+    const run = old && old.events.length && runs.find(r => r.goal === old.goal);
+    if (!run) return;
+    keep({ ...old, at: Date.parse(run.created) });
+    localStorage.removeItem("office-screen");
+  } catch { /* nothing usable was kept */ }
 }
 function forget() {
   kept = null;
-  try { localStorage.removeItem(KEPT); } catch { /* nothing was kept */ }
+  try { [KEPT, NOW, "office-screen"].forEach(k => localStorage.removeItem(k)); } catch { /* nothing was kept */ }
 }
+// the kept copy of a run listed in History: the same goal, started at about the same time
+const savedFor = (run, list) => list.find(k => k.goal.slice(0, 300) === run.goal.slice(0, 300)
+  && Math.abs(k.at - Date.parse(run.created)) < 120000);
 
 // ---------- org chart ----------
 function setStatus(id, cls, html) {
@@ -261,19 +301,20 @@ function showResult(out, res, steps) {
 async function decide(el, decision) {
   const buttons = el.querySelectorAll("button"), out = el.querySelector(".out");
   buttons.forEach(b => b.disabled = true);
-  if (kept && decision === "approve") { kept.done[el.dataset.tool] = { pending: true }; keep(); }
+  const mine = kept;             // the run this job belongs to
+  if (mine && decision === "approve") { mine.done[el.dataset.tool] = { pending: true }; keep(mine); }
   out.innerHTML = decision === "approve" ? "Working " + thinking : "";
   try {
     const res = await approveWithLog({ ...current, tool: el.dataset.tool, decision, details: $("details").value.trim() }, out);
     if (res.error) throw res.error;
     const steps = res.status === "REJECTED" ? "" : out.querySelector(".joblog").outerHTML;
     const { admin_password, ...safe } = res;          // the admin password is never stored
-    if (kept) { kept.done[el.dataset.tool] = { res: safe, steps, hadPassword: !!admin_password }; keep(); }
+    if (mine) { mine.done[el.dataset.tool] = { res: safe, steps, hadPassword: !!admin_password }; keep(mine); share(mine); }
     showResult(out, res, steps);
   } catch (e) {
     out.insertAdjacentHTML("beforeend", `<p class="muted">Error: ${esc(e)}</p>`);
     buttons.forEach(b => b.disabled = false);
-    if (kept) { delete kept.done[el.dataset.tool]; keep(); }
+    if (mine) { delete mine.done[el.dataset.tool]; keep(mine); }
   }
 }
 
@@ -320,6 +361,11 @@ async function toggleHistory() {
   if (!box.hidden) return box.hidden = true;
   const { runs, activity } = await (await fetch("/api/history")).json();
   const sites = await (await fetch("/api/sites")).json();
+  const online = await (await fetch("/api/screens")).json().catch(() => []);
+  adopt(runs);
+  const local = keptRuns();
+  local.filter(k => !online.some(o => o.at === k.at)).forEach(share);   // runs only this browser has so far
+  const pages = [...local, ...online];
   box.innerHTML = `<div class="hhead"><h3>History</h3><button id="histClose" aria-label="Close">&times;</button></div>
     ${Array.isArray(sites) && sites.length ? `<h4>Websites</h4>${sites.map(s => `<div class="run site-row"><b>${esc(s.goal)}</b>
         <a href="${esc(s.link)}" target="_blank" rel="noopener">Open</a>
@@ -328,12 +374,19 @@ async function toggleHistory() {
     <h4>Past runs</h4>${runs.map(r => `<details class="run"><summary><b>${esc(r.goal)}</b>
         <span class="pill ${r.status === "FAILED" ? "bad" : ""}">${nice(r.status)}</span>
         <small>Run ${r.id} &middot; ${r.done} of ${r.total} tasks &middot; ${new Date(r.created).toLocaleString()}</small></summary>
-        ${r.report ? bullets(r.report) : '<p class="muted">No report.</p>'}</details>`).join("") || '<p class="muted">No runs yet.</p>'}
+        ${r.report ? bullets(r.report) : '<p class="muted">No report.</p>'}
+        ${savedFor(r, pages) ? `<button class="open" data-open="${savedFor(r, pages).at}">Open full page</button>` : ""}</details>`).join("") || '<p class="muted">No runs yet.</p>'}
     <h4>Recent activity</h4><ol class="feed">${activity.map(a => `<li><time>${clock(a.created)}</time>
         <div><b>${esc(a.actor)}</b> ${esc(nice(a.action))}${a.detail ? `<small>${esc(a.detail)}</small>` : ""}</div></li>`).join("")
       || '<li class="muted">Nothing yet.</li>'}</ol>`;
   box.hidden = false;
   $("histClose").onclick = toggleHistory;
+  box.querySelectorAll("[data-open]").forEach(b => b.onclick = () => {
+    if ($("go").disabled || document.querySelector(".busy")) return alert("Please wait: a job is still running.");
+    box.hidden = true;
+    openRun(Number(b.dataset.open));
+    scrollTo({ top: 0, behavior: "smooth" });
+  });
   if ($("histClear")) $("histClear").onclick = async () => {
     if (!confirm("Delete all past runs and activity? Websites and their orders are kept.")) return;
     const reply = await fetch("/api/history/clear", { method: "POST" });
@@ -411,7 +464,7 @@ async function run() {
   if (!objective) return $("obj").focus();      // nothing typed yet: put the cursor in the box
   $("go").disabled = true;
   clearScreen();
-  kept = { goal: objective, events: [], done: {} };
+  kept = { at: Date.now(), goal: objective, events: [], done: {} };
   keep();
 
   try {
@@ -423,6 +476,7 @@ async function run() {
   } catch (e) {
     $("err").textContent = "Error: " + e;
   }
+  share(kept);
   $("go").disabled = false;
 }
 
@@ -433,11 +487,14 @@ function showGoal() {
   drawLines();                                    // the box may have grown
 }
 
-function restore() {
-  let saved;
-  try { saved = JSON.parse(localStorage.getItem(KEPT)); } catch { return; }
+function restore(at) {
+  let wanted = at;
+  try { wanted = wanted || Number(localStorage.getItem(NOW)); } catch { return; }
+  const saved = keptRuns().find(r => r.at === wanted);
   if (!saved || !saved.events.length) return;
   kept = saved;
+  current = {};
+  try { localStorage.setItem(NOW, kept.at); } catch { /* the refresh copy only */ }
   $("obj").value = kept.goal; showGoal(); clearScreen();
   let error = "";
   for (const e of kept.events) {

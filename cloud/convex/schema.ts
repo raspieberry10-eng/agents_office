@@ -11,6 +11,8 @@ export default defineSchema({
     done: v.number(),
     total: v.number(),
   }).index("by_key", ["key"]).index("by_created", ["created"]),
+  // the full page of a run, as the browser showed it (see screens.ts)
+  screens: defineTable({ at: v.number(), goal: v.string(), data: v.string() }).index("by_at", ["at"]),
   activity: defineTable({
     created: v.string(),
     actor: v.string(),

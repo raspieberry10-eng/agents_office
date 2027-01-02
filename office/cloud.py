@@ -57,6 +57,31 @@ def save(run_id, actor=None):
         print(f"history not copied to Convex: {e}", flush=True)
 
 
+def save_screen(at, goal, data):
+    """Keep the full page of a run. False when there is no database or it refused: the browser still has its copy."""
+    if not enabled():
+        return False
+    try:
+        _call("mutation", "screens:save", {"at": at, "goal": goal[:300], "data": data})
+        return True
+    except Exception as e:
+        print(f"page not saved in Convex: {e}", flush=True)
+        return False
+
+
+def screens(at=None):
+    """The saved pages (when and what goal), or one page by its time."""
+    if not enabled():
+        return None if at else []
+    try:
+        if at:
+            return _call("query", "screens:get", {"at": at})
+        return _call("query", "screens:list", {})
+    except Exception as e:
+        print(f"saved pages not read from Convex: {e}", flush=True)
+        return None if at else []
+
+
 def clear_history():
     """Delete the history in both places. A Convex error is raised, so the Owner is not told it worked."""
     if enabled():

@@ -15,6 +15,7 @@ import type * as crons from "../crons.js";
 import type * as email from "../email.js";
 import type * as history from "../history.js";
 import type * as http from "../http.js";
+import type * as screens from "../screens.js";
 import type * as sites from "../sites.js";
 import type * as summary from "../summary.js";
 
@@ -32,6 +33,7 @@ declare const fullApi: ApiFromModules<{
   email: typeof email;
   history: typeof history;
   http: typeof http;
+  screens: typeof screens;
   sites: typeof sites;
   summary: typeof summary;
 }>;

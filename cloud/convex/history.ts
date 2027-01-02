@@ -41,5 +41,6 @@ export const clear = mutation({
     check(args.secret);
     for (const row of await ctx.db.query("runs").collect()) await ctx.db.delete(row._id);
     for (const row of await ctx.db.query("activity").collect()) await ctx.db.delete(row._id);
+    for (const row of await ctx.db.query("screens").collect()) await ctx.db.delete(row._id);
   },
 });

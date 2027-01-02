@@ -139,6 +139,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(json.dumps({"login": auth.enabled(), "departments": config.DEPARTMENTS, "specialists": team}), "application/json")
         if self.path == "/api/jobs":
             return self._send(json.dumps({"connected": mcp.enabled(), "jobs": mcp.jobs()}), "application/json")
+        if self.path == "/api/screens":
+            return self._send(json.dumps(cloud.screens()), "application/json")
+        if self.path.startswith("/api/screen?at="):
+            at = self.path.split("=", 1)[1]
+            page = cloud.screens(float(at)) if at.isdigit() else None
+            return self._send(page or "{}", "application/json", 200 if page else 404)
         if self.path == "/api/history":
             return self._send(json.dumps(cloud.history()), "application/json")
         if self.path == "/api/sites" or self.path.startswith("/api/orders?site="):
@@ -173,6 +179,13 @@ class Handler(BaseHTTPRequestHandler):
                 errors.record("saving an agent's job", e)
                 return self._send(json.dumps({"error": str(e)[:200]}), "application/json", 500)
             return self._send('{"ok": true}', "application/json")
+        if self.path == "/api/screen":
+            try:
+                page = self._body()
+                saved = cloud.save_screen(float(page["at"]), str(page["goal"]), json.dumps(page))
+            except (ValueError, KeyError, TypeError):
+                return self._send('{"error": "bad request"}', "application/json", 400)
+            return self._send(json.dumps({"saved": saved}), "application/json")
         if self.path == "/api/history/clear":
             try:
                 cloud.clear_history()
