@@ -16,7 +16,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
-from . import backend, cloud, config, errors, react_site, security, selftest, site
+from . import backend, cloud, config, design as designer, errors, react_site, security, selftest, site
 
 PAGES = {  # file -> what belongs on it
     "index.html": "the home page: a hero, the main offer and links to the other pages",
@@ -319,6 +319,8 @@ def build(developer, reviewer, goal, report, run_id, sites_folder, say=quiet, li
         design = design_backend(planner, reviewer, brief, say)
     content = write_content(developer, reviewer, goal, report, say, limit,
                             features("own" if design else "shop" if cloud.enabled() and not own else "none", design))
+    if designer.enabled():
+        content["pages"] = designer.more_pages(brief[:2000], content, say)
     if design:
         say("Database agent is creating the database and APIs...")
         # a problem here never stops the build: a simpler backend is tried, then the website goes live without one
@@ -352,6 +354,13 @@ def build(developer, reviewer, goal, report, run_id, sites_folder, say=quiet, li
             notes.append(f"Database not connected: {str(e)[:150]}")
     say("Developer agent is putting the React app together...")
     files = react_site.files(content, {"api": base, "slug": name, "mode": mode, "link": link_word})
+    standard = dict(files)  # kept, in case the new design cannot be built online
+    made = {}
+    if designer.enabled():
+        made = designer.write(brief[:2000], files, content, sites_folder / ".check", say)
+        if made:
+            files.update(made)
+            checks.append("own design written by Claude and test-built")
     if mode == "own":
         files["backend/schema.json"] = json.dumps(design, indent=2)
     if password:
@@ -381,6 +390,15 @@ def build(developer, reviewer, goal, report, run_id, sites_folder, say=quiet, li
         out["admin_password"] = password
         out["app" if mode == "own" else "shop"] = True
     release(name, goal, files, devops, out, notes, say)
+    token = os.getenv("VERCEL_TOKEN")
+    if made and token and not out.get("link"):  # Vercel could not build Claude's design: the standard one goes live
+        say("DevOps agent is deploying the standard design instead...")
+        try:
+            files.update({path: standard[path] for path in made})
+            out["link"] = deploy_to_vercel(name, files, token)
+            notes.append("The new design did not build online, so the standard design is live")
+        except Exception as e:
+            errors.record("deploying the standard design", e)
     if out.get("link"):
         say("QA agent is testing the live website and its APIs...")
         try:

@@ -2,6 +2,9 @@ import { useState } from "react";
 import { address, send } from "../api.js";
 import { Section } from "../ui.jsx";
 import Login, { Account } from "./Login.jsx";
+import Dashboard from "./Dashboard.jsx";
+import Website from "./Website.jsx";
+import content from "../content.json";
 
 export default function ShopAdmin() {
   const [data, setData] = useState(null);
@@ -9,6 +12,7 @@ export default function ShopAdmin() {
   const [note, setNote] = useState("");
   const [word, setWord] = useState("");
   const [editing, setEditing] = useState(null);
+  const [tab, setTab] = useState("Dashboard");
 
   async function call(change, secret = password) {
     try {
@@ -32,8 +36,6 @@ export default function ShopAdmin() {
 
   const orders = data.orders.map((o) => ({ ...o, fields: JSON.parse(o.data) }))
     .filter((o) => (o.status + " " + Object.values(o.fields).join(" ")).toLowerCase().includes(word.toLowerCase()));
-  const stats = [["Orders", data.orders.length], ["New", data.orders.filter((o) => o.status === "new").length],
-    ["Products", data.products.length]];
 
   async function save(event) {
     event.preventDefault();
@@ -49,10 +51,17 @@ export default function ShopAdmin() {
   return (
     <Section title="Admin panel">
       <p className="note" role="status">{note}</p>
-      <div className="grid stats">
-        {stats.map(([label, n]) => <article className="card" key={label}><h3>{n}</h3><p>{label}</p></article>)}
+      <div className="tabs">
+        {["Dashboard", "Orders", "Products", ...(content.online ? ["Website"] : []), "Account"].map((name) => (
+          <button key={name} className={tab === name ? "on" : ""} onClick={() => setTab(name)}>{name}</button>
+        ))}
       </div>
-      <h2>Orders</h2>
+      {tab === "Dashboard" && (
+        <Dashboard what="orders" extra={[["Products", data.products.length]]}
+          rows={data.orders.map((o) => ({ ...o, data: JSON.parse(o.data) }))} />
+      )}
+      {tab === "Website" && <Website password={password} />}
+      {tab === "Orders" && (<>
       <input placeholder="Search orders" value={word} onChange={(e) => setWord(e.target.value)} />
       <div className="rows">
         {orders.map((o) => (
@@ -71,7 +80,8 @@ export default function ShopAdmin() {
         ))}
         {!orders.length && <p>No orders yet.</p>}
       </div>
-      <h2>Products</h2>
+      </>)}
+      {tab === "Products" && (<>
       <div className="rows">
         {data.products.map((p) => (
           <div className="row" key={p.id}>
@@ -89,7 +99,8 @@ export default function ShopAdmin() {
         <label>Description<textarea name="description" defaultValue={editing?.description || ""} /></label>
         <button className="button">Save product</button>
       </form>
-      <Account onChange={changePassword} onSignOut={signOut} />
+      </>)}
+      {tab === "Account" && <Account onChange={changePassword} onSignOut={signOut} />}
     </Section>
   );
 }

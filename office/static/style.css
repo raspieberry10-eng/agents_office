@@ -231,3 +231,20 @@ border-left:1px solid var(--line);box-shadow:-20px 0 50px rgba(0,0,0,.45);paddin
 .chat button,.tools button,.editor button{font:inherit;padding:7px 18px;border-radius:8px;border:1px solid var(--a);background:var(--a);color:#fff;cursor:pointer}
 .chat button:disabled,.tools button:disabled{opacity:.5}
 .tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:16px}
+
+/* choose the team before a run */
+#pick .groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
+#pick fieldset{border:1px solid var(--line);border-radius:10px;margin:0;padding:8px 10px;min-width:0}
+#pick legend{padding:0 6px;font-weight:700;color:var(--a);font-size:13px}
+#pick .groups label{display:flex;gap:8px;align-items:flex-start;padding:4px 0;font-size:14px;cursor:pointer}
+#pick .others{margin:12px 0}#pick .others summary{cursor:pointer;color:var(--a);font-size:14px;margin-bottom:8px}
+#pick .groups input{margin-top:5px;accent-color:var(--a)}
+#pick em{margin-left:6px;font-style:normal;font-size:11px;color:var(--ok)}
+#pick small{display:block;color:var(--mut);font-size:12px;line-height:1.4}
+#pick .tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+#pick .tools button{padding:8px 18px;border-radius:8px;border:1px solid var(--a);background:transparent;color:inherit;font:inherit;cursor:pointer}
+#pick #start{background:var(--a);color:#fff;font-weight:600}
+#pick #start:disabled{opacity:.5;cursor:not-allowed}
+#pick:not(:empty){margin-top:20px}#pick .card{margin-bottom:16px}
+#pick .q{display:flex;align-items:center;gap:16px;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}
+#pick .q span{flex:1}#pick .q label{display:flex;align-items:center;gap:6px;cursor:pointer;font-weight:600}#pick .q input{accent-color:var(--a)}

@@ -59,6 +59,28 @@ def _cards(rows, most):
     return [c for c in out if c["title"] and c["text"]][:most]  # a card left without words goes too
 
 
+RESERVED = {"", "home", "about", "services", "contact", "book", "shop", "admin", "account"}
+
+
+def pages(rows):
+    """The extra pages of a business, made safe. Each gets its own address from its menu word."""
+    out, used = [], set(RESERVED)
+    for page in rows if isinstance(rows, list) else []:
+        if not isinstance(page, dict):
+            continue
+        menu = _text(page.get("menu"), 24)
+        slug = re.sub(r"[^a-z0-9]+", "-", menu.lower()).strip("-")
+        sections = [{"title": _text(s.get("title"), 80), "text": _text(s.get("text"), 900),
+                     "items": _cards(s.get("items") or [], 9)}
+                    for s in page.get("sections") or [] if isinstance(s, dict)]
+        sections = [s for s in sections if s["title"] and (s["text"] or s["items"])][:6]
+        if slug and slug not in used and sections:
+            used.add(slug)
+            out.append({"slug": slug, "menu": menu, "title": _text(page.get("title"), 90) or menu,
+                        "lead": _text(page.get("lead")), "sections": sections})
+    return out[:5]
+
+
 def clean(answer):
     """Safe content from a model's answer, or None if it is not usable."""
     found = re.search(r"\{.*\}", answer, re.S)
@@ -81,6 +103,8 @@ def clean(answer):
                     for f in raw.get("faq", []) if isinstance(f, dict) and _text(f.get("q")) and _text(f.get("a"))][:8],
             "contact": {"title": _text(contact.get("title"), 80) or "Contact us", "text": _text(contact.get("text"))},
         }
+        if pages(raw.get("pages")):
+            out["pages"] = pages(raw.get("pages"))
         if raw.get("look") in LOOKS:
             out["look"] = raw["look"]
         shape = raw.get("layout")

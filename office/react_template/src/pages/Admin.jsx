@@ -2,6 +2,9 @@ import { useState } from "react";
 import { address, send } from "../api.js";
 import { Field, Section } from "../ui.jsx";
 import Login, { Account } from "./Login.jsx";
+import Dashboard from "./Dashboard.jsx";
+import Website from "./Website.jsx";
+import content from "../content.json";
 
 const pad = (n) => String(n).padStart(2, "0");
 
@@ -51,6 +54,7 @@ export default function Admin() {
   const [note, setNote] = useState("");
   const [editing, setEditing] = useState({});
   const [word, setWord] = useState("");
+  const [tab, setTab] = useState("Dashboard");
 
   async function call(change, secret = password) {
     try {
@@ -86,18 +90,22 @@ export default function Admin() {
   return (
     <Section title="Admin panel">
       <p className="note" role="status">{note}</p>
-      <div className="grid stats">
-        {data.collections.map((c) => (
-          <article className="card" key={c.name}><h3>{data.records[c.name].length}</h3><p>{c.label}</p></article>
+      <div className="tabs">
+        {["Dashboard", ...data.collections.map((c) => c.label), ...(content.online ? ["Website"] : []), "Account"].map((name) => (
+          <button key={name} className={tab === name ? "on" : ""} onClick={() => { setTab(name); setWord(""); }}>{name}</button>
         ))}
       </div>
-      <input placeholder="Search" value={word} onChange={(e) => setWord(e.target.value)} />
-      {data.collections.map((c) => {
+      {tab === "Dashboard" && (
+        <Dashboard what="bookings" rows={data.collections.filter((c) => c.kind === "request").flatMap((c) => data.records[c.name])}
+          extra={data.collections.filter((c) => c.kind === "catalog").map((c) => [c.label, data.records[c.name].length])} />
+      )}
+      {tab === "Website" && <Website password={password} />}
+      {data.collections.filter((c) => c.label === tab).map((c) => {
         const dated = c.kind === "request" && c.fields.find((f) => f.type === "date");
         const row = editing[c.name];
         return (
           <div key={c.name}>
-            <h2>{c.label}</h2>
+            <input placeholder="Search" value={word} onChange={(e) => setWord(e.target.value)} />
             {dated && <Calendar rows={data.records[c.name]} field={dated.name} />}
             <div className="rows">
               {data.records[c.name].filter(found).map((r) => (
@@ -129,7 +137,7 @@ export default function Admin() {
           </div>
         );
       })}
-      <Account onChange={changePassword} onSignOut={signOut} />
+      {tab === "Account" && <Account onChange={changePassword} onSignOut={signOut} />}
     </Section>
   );
 }

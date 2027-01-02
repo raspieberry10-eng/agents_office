@@ -78,7 +78,7 @@ def _change_content(old, instruction, developer, reviewer, say):
     say("Developer agent is changing the content of the React app...")
     new = project.make_file(developer, reviewer, "content.json", task, react_site.clean, lambda content: [], say,
                             fallback={})
-    for key in ("look", "layout"):  # a forgotten design stays as it was
+    for key in ("look", "layout", "pages"):  # a forgotten design or page stays as it was
         if new and key in json.loads(old):
             new.setdefault(key, json.loads(old)[key])
     if not new or new == json.loads(old):

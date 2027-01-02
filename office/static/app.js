@@ -8,8 +8,11 @@ const bullets = t => `<ul>${lines(t).map((l, i) =>
 const thinking = '<span class="dots"><i></i><i></i><i></i></span>';
 
 let DEPARTMENTS = {};          // filled from /api/config
-let SPECIALISTS = [];          // [{id, name, head}], in working order
-const team = head => SPECIALISTS.filter(s => s.head === head);
+let SPECIALISTS = [];          // [{id, name, head, job}], in working order
+let HEADS = {};                // head -> full role
+let PICKED = null;             // the specialists working in the run on screen (null = all of them)
+const team = head => SPECIALISTS.filter(s => s.head === head && (!PICKED || PICKED.includes(s.id)));
+const active = () => Object.keys(DEPARTMENTS).filter(k => team(k).length);   // departments with work
 const lineState = {};          // node id -> "", "on", "back", "ok"
 
 // ---------- runs are kept in this browser: the screen survives a refresh, and History can open a past run ----------
@@ -117,8 +120,8 @@ function reportHtml(text) {
 }
 
 // ---------- one run: the server's LangChain chain does the work, we show its events ----------
-async function readEvents(objective, onEvent) {
-  const res = await fetch("/api/run", { method: "POST", body: JSON.stringify({ objective }) });
+async function readEvents(goal, onEvent) {   // goal: {objective, agents, research}
+  const res = await fetch("/api/run", { method: "POST", body: JSON.stringify(goal) });
   if (res.status === 401) return location.replace("/login");
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
@@ -132,11 +135,12 @@ async function readEvents(objective, onEvent) {
 }
 
 function showTasks(tasks) {
-  Object.keys(DEPARTMENTS).forEach(k => {
+  active().forEach(k => {
     $("tabs").insertAdjacentHTML("beforeend",
       `<button class="tab" data-k="${k}"><b>${k}</b><small>${DEPARTMENTS[k]}</small><i></i></button>`);
     $("grid").insertAdjacentHTML("beforeend", `
       <section class="card panel" id="c-${k}">
+        <p class="muted">Responsibility: ${esc(HEADS[k])}. Gives work to the specialists and reports to the CEO.</p>
         <div class="tag">Task from CEO</div><div class="task">${md(tasks[k])}</div>
         <div class="answer"><div class="tag g">${k} answer</div>
           <div class="ans"><div class="sk" style="width:80%"></div><div class="sk" style="width:55%"></div></div></div>
@@ -144,18 +148,21 @@ function showTasks(tasks) {
           <input maxlength="400" placeholder="Ask the ${k} a follow-up question"><button data-act="ask">Ask</button></div>
         <div class="hint">Specialist notes (click a name to open)</div>
         
-        <div class="team">${team(k).map(s => `<details class="note" id="t-${s.id}"><summary>${s.name}</summary>
+        <div class="team">${team(k).map(s => `<details class="note" id="t-${s.id}"><summary>${s.name}<small>Responsibility: ${esc(s.job)}</small><small>Delivers: ${esc(s.work)}</small></summary>
           <div class="wait">Waiting for this agent&hellip;</div></details>`).join("")}</div>
       </section>`);
   });
   document.querySelectorAll(".tab").forEach(t => t.onclick = () => showTab(t.dataset.k));
-  showTab(Object.keys(DEPARTMENTS)[0]);
+  showTab(active()[0]);
 }
 
 let current = {};                // the run on screen: {run_id, goal, report}
 
 function onExtra(e) {                // reviews, messages between departments, approvals
-  if (e.type === "run") current = { run_id: e.run_id, goal: $("obj").value.trim() };
+  if (e.type === "run") {
+    current = { run_id: e.run_id, goal: $("obj").value.trim() };
+    PICKED = e.agents || null;
+  }
   if (e.type === "review") {
     $("t-" + e.target).insertAdjacentHTML("afterbegin", `<span class="flag">Sent back by ${e.head}: ${esc(e.note)}</span>`);
     setStatus(e.target, "think", "Revising");
@@ -192,13 +199,13 @@ function showMarketing(e) {
   if (!note) return;
   const title = note.querySelector("summary").outerHTML;
   note.classList.add("plan");
-  note.innerHTML = title + body;
+  note.innerHTML = title + body + '<button class="edit" data-act="md" data-id="MPLAN">Download .md</button>';
 }
 
 function showApprovals(items) {
   $("approvals").innerHTML = `<div class="card"><h3>Waiting for your approval</h3>
     <p class="muted">Nothing is created until you approve it.</p>
-    <div class="change"><textarea id="details" maxlength="600" placeholder="Optional: add your own details for this project, e.g. ${hint(current.goal)[1]}"></textarea></div>
+    <div class="change"><textarea id="details" maxlength="2000" placeholder="Optional: add your own details for this project, e.g. ${hint(current.goal)[1]}"></textarea></div>
     ${items.map(a => `<div class="act" data-tool="${a.tool}"><div><b>${a.title}</b><small>${a.agent} &middot; ${a.file}</small></div>
       <div class="btns"><button class="yes">Approve</button><button class="no">Reject</button></div><div class="out"></div></div>`).join("")}</div>`;
   document.querySelectorAll(".act").forEach(el => {
@@ -438,7 +445,7 @@ function onEvent(e) {
     if (start) return busy("CEO", "planning");
     setStatus("CEO", "done", "Tasks assigned"); setLine("CEO", "ok");
     showTasks(out);
-    Object.keys(DEPARTMENTS).forEach(k => { $("n-" + k).classList.remove("wait"); lineState[k] = "on"; });
+    active().forEach(k => { $("n-" + k).classList.remove("wait"); lineState[k] = "on"; });
     drawLines();
   } else if (id === "REPORT") {
     if (start) return busy("CEO", "writing report");
@@ -446,7 +453,7 @@ function onEvent(e) {
     setStatus("CEO", "done", "Report sent"); setLine("OWNER", "back");
     setTimeout(() => setLine("OWNER", "ok"), 1500);
     $("final").innerHTML = `<div class="card final"><h3>CEO &rarr; Owner: final report</h3><div class="tiles">${reportHtml(out)}</div>
-      <div class="tools"><button data-act="pdf">Download PDF</button>
+      <div class="tools"><button data-act="pdf">Download PDF</button><button data-act="mdall">Download all .md files</button>
         <input type="email" placeholder="Email to (empty = you)"><button data-act="mail">Email report</button><span></span></div></div>`;
     document.querySelector("main").classList.add("finished");   // report moves above the chart
     drawLines();
@@ -467,22 +474,73 @@ function onEvent(e) {
 function clearScreen() {
   document.querySelector("main").classList.remove("finished");
   $("err").textContent = ""; $("grid").innerHTML = ""; $("final").innerHTML = ""; $("tabs").innerHTML = "";
-  $("talk").innerHTML = ""; $("approvals").innerHTML = "";
+  $("talk").innerHTML = ""; $("approvals").innerHTML = ""; $("pick").innerHTML = "";
+  PICKED = null;
   ["OWNER", "CEO", ...Object.keys(DEPARTMENTS), ...SPECIALISTS.map(s => s.id)].forEach(k => { setStatus(k, "", "&nbsp;"); lineState[k] = ""; });
   hideTeam();
   setStatus("OWNER", "done", "Goal sent"); setLine("CEO", "on");
 }
 
-async function run() {
+// before the work starts: the goal is researched and a team suggested, and the Owner decides
+async function choose() {
   const objective = $("obj").value.trim();
   if (!objective) return $("obj").focus();      // nothing typed yet: put the cursor in the box
+  if ($("go").disabled) return;
+  $("go").disabled = true; $("go").textContent = "Researching..."; $("err").textContent = "";
+  let res;
+  try { res = await post("/api/suggest", { objective }); } catch { res = { error: "the server did not answer" }; }
+  $("go").disabled = false; $("go").textContent = "Run";
+  if (res.error) return $("err").textContent = "Error: " + res.error;
+  // one yes-or-no question for each agent that could help; everyone else waits in a closed list
+  const box = (id, on, text, small) => `<label><input type="checkbox" value="${id}" ${on ? "checked" : ""}>
+    <span>${esc(text)}${small ? `<small>${esc(small)}</small>` : ""}</span></label>`;
+  const who = Object.fromEntries(SPECIALISTS.map(s => [s.id, s]));
+  const asked = res.questions.filter(q => who[q.id]);
+  const yesNo = (q, i) => `<div class="q"><span>${i + 1}. ${esc(q.ask)}<small>${esc(who[q.id].name)} - ${who[q.id].head}</small></span>
+    <label><input type="radio" name="q-${q.id}" value="${q.id}" class="yes" ${q.on ? "checked" : ""}>Yes</label>
+    <label><input type="radio" name="q-${q.id}" class="no" ${q.on ? "" : "checked"}>No</label></div>`;
+  const others = Object.entries(DEPARTMENTS).map(([k, v]) => [k, v, SPECIALISTS.filter(s => s.head === k && !asked.some(q => q.id === s.id))])
+    .filter(([, , list]) => list.length)
+    .map(([k, v, list]) => `<fieldset><legend>${k} &middot; ${v}</legend>${list.map(s => box(s.id, false, s.name)).join("")}</fieldset>`).join("");
+  const points = (title, list) => list && list.length ? `<div><b>${title}</b><ul>${list.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>` : "";
+  const study = res.type || (res.needs || []).length ? `<div class="card"><h3>Research on your goal</h3>
+    ${res.type ? `<p><b>Type of task:</b> ${esc(res.type)}</p>` : ""}<div class="groups">${points("What we found", res.findings)}${points("What it needs", res.needs)}</div>
+    ${res.sources && res.sources.length ? `<p class="muted">Sources: ${esc(res.sources.join(", "))}</p>` : ""}</div>` : "";
+  $("pick").innerHTML = study + `<div class="card"><h3>Answer Yes or No</h3>
+    <p class="muted">Each Yes puts an agent to work on &ldquo;${esc(objective)}&rdquo;.</p>
+    <div class="agents">${asked.map(yesNo).join("")}</div>
+    <details class="others"><summary>Add other agents</summary><div class="groups agents">${others}</div></details>
+    <h4>Which AI models should they use?</h4>
+    <div class="groups models">${Object.entries(res.models).map(([k, name]) => box(k, true, name)).join("")}</div>
+    <p class="muted">Ticked models answer first. If they reach a limit, the others take over.</p>
+    <div class="tools"><button id="start"></button><button id="all" type="button">Yes to all</button><button id="none" type="button">No to all</button></div></div>`;
+  const boxes = [...$("pick").querySelectorAll(".agents .yes, .others input")];   // ticked = this agent works
+  const nos = [...$("pick").querySelectorAll(".agents .no")];
+  const models = [...$("pick").querySelectorAll(".models input")];
+  const count = () => {
+    const n = boxes.filter(b => b.checked).length;
+    $("start").textContent = n ? `Start with ${n} agent${n > 1 ? "s" : ""}` : "Tick at least one agent";
+    $("start").disabled = !n || !models.some(m => m.checked);
+  };
+  [...boxes, ...nos, ...models].forEach(b => b.onchange = count);
+  $("all").onclick = () => { boxes.forEach(b => b.checked = true); count(); };
+  $("none").onclick = () => { boxes.forEach(b => b.checked = false); nos.forEach(b => b.checked = true); count(); };
+  $("start").onclick = () => {
+    const studied = [res.type, ...(res.needs || [])].filter(Boolean).join("; ");
+    run(objective, boxes.filter(b => b.checked).map(b => b.value), studied, models.filter(m => m.checked).map(m => m.value));
+  };
+  count();
+  $("pick").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+async function run(objective, agents, research, models) {
   $("go").disabled = true;
   clearScreen();
   kept = { at: Date.now(), goal: objective, events: [], done: {} };
   keep();
 
   try {
-    await readEvents(objective, e => {
+    await readEvents({ objective, agents, research, models }, e => {
       if (kept) { kept.events.push(e); keep(); }
       onEvent(e);
     });
@@ -539,7 +597,8 @@ function showEdit(id, text, fresh) {
   const head = id in DEPARTMENTS;
   const box = head ? $("c-" + id).querySelector(".ans") : $("t-" + id);
   box.querySelectorAll(":scope > ul, :scope > .wait, :scope > .sk, :scope > .editor, :scope > .edit").forEach(e => e.remove());
-  box.insertAdjacentHTML("beforeend", bullets(text) + `<button class="edit" data-act="edit" data-id="${id}">${fresh ? "Edit" : "Edit (changed by you)"}</button>`);
+  box.insertAdjacentHTML("beforeend", bullets(text) + `<button class="edit" data-act="edit" data-id="${id}">${fresh ? "Edit" : "Edit (changed by you)"}</button>
+    <button class="edit" data-act="md" data-id="${id}">Download .md</button>`);
   box.dataset.raw = text;
 }
 function record(event) {
@@ -551,7 +610,8 @@ function reportText() {
   const plain = el => [...el.querySelectorAll("li")].map(li => "- " + li.textContent.trim()).join("\n");
   const parts = [`Goal: ${current.goal}`, "CEO REPORT\n" + [...document.querySelectorAll("#final .tile")]
     .map(t => t.textContent.trim().replace(/\s+/g, " ")).join("\n")];
-  Object.keys(DEPARTMENTS).forEach(k => parts.push(`${k}\n${plain($("c-" + k).querySelector(".ans"))}`));
+  active().forEach(k => parts.push(`${k}\n${plain($("c-" + k).querySelector(".ans"))}`));
+  if (!$("t-MPLAN")) return parts.join("\n\n");
   const plan = $("t-MPLAN").cloneNode(true);
   plan.querySelectorAll("summary,button").forEach(e => e.remove());
   plan.querySelectorAll("li,h4,p,tr").forEach(e => e.append("\n"));
@@ -562,7 +622,7 @@ function reportText() {
 // the whole run on a clean page; the browser's print window saves it as a PDF
 function printReport() {
   const copy = el => { const c = el.cloneNode(true); c.querySelectorAll("button,input,summary,.flag,.sk").forEach(e => e.remove()); return c.innerHTML; };
-  const departments = Object.keys(DEPARTMENTS).map(k => `<h2>${k} - ${esc(DEPARTMENTS[k])}</h2>${copy($("c-" + k).querySelector(".ans"))}
+  const departments = active().map(k => `<h2>${k} - ${esc(DEPARTMENTS[k])}</h2>${copy($("c-" + k).querySelector(".ans"))}
     ${team(k).map(s => `<h3>${esc(s.name)}</h3>${copy($("t-" + s.id))}`).join("")}${copy($("c-" + k).querySelector(".chat .log"))}`).join("");
   const page = window.open("", "_blank");
   if (!page) return alert("Please allow pop-ups for this site, then try again.");
@@ -575,6 +635,61 @@ function printReport() {
   page.focus();
   page.print();
 }
+// ---------- each agent's work as a Markdown file ----------
+// what is on the screen inside an element, written as Markdown
+function toMd(el) {
+  const copy = el.cloneNode(true);
+  copy.querySelectorAll("button,input,textarea,summary,.flag,.sk,.wait").forEach(e => e.remove());
+  const text = e => e.textContent.trim().replace(/\s+/g, " ");
+  const walk = node => [...node.children].map(e => {
+    if (e.tagName === "UL") return [...e.children].map(li => li.querySelector("b")?.textContent.trim() === li.textContent.trim() ? `**${text(li)}**`
+      : /^\d+[.)]/.test(text(li)) ? text(li) : `- ${text(li)}`).join("\n");
+    if (e.tagName === "H4") return `## ${text(e)}`;
+    if (e.tagName === "TABLE") return [...e.rows].map((row, i) => `| ${[...row.cells].map(text).join(" | ")} |`
+      + (i ? "" : `\n|${" --- |".repeat(row.cells.length)}`)).join("\n");
+    if (e.tagName === "B") return `**${text(e)}**`;
+    return e.children.length ? walk(e) : text(e);
+  }).filter(Boolean).join("\n\n");
+  return walk(copy);
+}
+function agentFile(id) {
+  const agent = SPECIALISTS.find(s => s.id === id);
+  const name = agent ? agent.name : `${id} ${DEPARTMENTS[id]} head`;
+  const body = toMd(agent ? $("t-" + id) : $("c-" + id).querySelector(".ans"));
+  return { name: `${name.replace(/[^A-Za-z0-9]+/g, "-")}.md`, text: `# ${name}\n\n**Goal:** ${current.goal}\n`
+    + (agent ? `**Responsibility:** ${agent.job}\n**Delivers:** ${agent.work}\n` : "") + `\n${body}\n` };
+}
+const allFiles = () => [{ name: "CEO-report.md", text: `# CEO report\n\n**Goal:** ${current.goal}\n\n${toMd($("final"))}\n` },
+  ...active().flatMap(k => [k, ...team(k).map(s => s.id)]).map(agentFile)];
+
+// a ZIP without compression, so that one click gives all the files
+function zip(files) {
+  const crc = bytes => {
+    let c = -1;
+    for (const b of bytes) { c ^= b; for (let i = 0; i < 8; i++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1)); }
+    return ~c >>> 0;
+  };
+  const le = (...fields) => new Uint8Array(fields.flatMap(([v, size]) => Array.from({ length: size }, (_, i) => (v >>> (8 * i)) & 255)));
+  const parts = [], list = [];
+  let at = 0;
+  for (const file of files) {
+    const name = new TextEncoder().encode(file.name), data = new TextEncoder().encode(file.text);
+    const common = [[20, 2], [0x800, 2], [0, 2], [0, 2], [33, 2], [crc(data), 4], [data.length, 4], [data.length, 4], [name.length, 2], [0, 2]];
+    parts.push(le([0x04034b50, 4], ...common), name, data);
+    list.push(le([0x02014b50, 4], [20, 2], ...common, [0, 2], [0, 2], [0, 2], [0, 4], [at, 4]), name);
+    at += 30 + name.length + data.length;
+  }
+  const size = list.reduce((n, p) => n + p.length, 0);
+  return new Blob([...parts, ...list, le([0x06054b50, 4], [0, 2], [0, 2], [files.length, 2], [files.length, 2], [size, 4], [at, 4], [0, 2])],
+    { type: "application/zip" });
+}
+function save(name, blob) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
 async function post(url, body) {
   const res = await fetch(url, { method: "POST", body: JSON.stringify(body) });
   return res.json().catch(() => ({ error: "the server did not answer" }));
@@ -586,7 +701,7 @@ document.addEventListener("click", async event => {
   if (act === "edit") {
     const id = button.dataset.id, box = button.parentElement;
     box.querySelectorAll(":scope > ul").forEach(e => e.remove());
-    button.insertAdjacentHTML("beforebegin", `<div class="editor"><textarea rows="6" maxlength="1500"></textarea>
+    button.insertAdjacentHTML("beforebegin", `<div class="editor"><textarea rows="6" maxlength="12000"></textarea>
       <button data-act="save" data-id="${id}">Save</button></div>`);
     box.querySelector(".editor textarea").value = box.dataset.raw;
     button.remove();
@@ -605,6 +720,11 @@ document.addEventListener("click", async event => {
     if (res.error) return alert("Error: " + res.error);
     input.value = "";
     record({ type: "chat", head, question: res.question, answer: res.answer });
+  } else if (act === "md") {
+    const file = agentFile(button.dataset.id);
+    save(file.name, new Blob([file.text], { type: "text/markdown" }));
+  } else if (act === "mdall") {
+    save("agents-output.zip", zip(allFiles()));
   } else if (act === "pdf") {
     printReport();
   } else if (act === "mail") {
@@ -621,7 +741,7 @@ document.addEventListener("keydown", e => {
 // ---------- start ----------
 async function init() {
   const config = await (await fetch("/api/config")).json();
-  DEPARTMENTS = config.departments; SPECIALISTS = config.specialists;
+  DEPARTMENTS = config.departments; SPECIALISTS = config.specialists; HEADS = config.heads;
   showJobs().catch(() => {});
   $("outBtn").hidden = !config.login;
   $("outBtn").onclick = async () => { await fetch("/api/logout", { method: "POST" }); forget(); location.replace("/login"); };
@@ -634,11 +754,11 @@ async function init() {
     c.textContent = s; c.onclick = () => { $("obj").value = s; showGoal(); };
     $("chips").append(c);
   });
-  $("go").onclick = run;
+  $("go").onclick = choose;
   $("histBtn").onclick = toggleHistory;
   addEventListener("keydown", e => { if (e.key === "Escape") $("history").hidden = true; });
   $("obj").oninput = showGoal;
-  $("obj").onkeydown = e => { if (e.key === "Enter") run(); };
+  $("obj").onkeydown = e => { if (e.key === "Enter") choose(); };
   addEventListener("resize", drawLines);
   hideTeam();
   drawLines();

@@ -75,7 +75,7 @@ def coders():
     """The Developer agent, and the QA agent that checks its work."""
     developer = make_agent(SPECIALISTS["DEV"][0], "Write exactly the one file you are asked for, complete, "
                            "with no explanation. " + project.BRIEF, coding=True, fast=bool(os.getenv("VERCEL")), lead=True)
-    return developer, make_agent(SPECIALISTS["QA"][0], "Answer in one or two short sentences.")
+    return developer, make_agent(SPECIALISTS["QA"][0], "Answer in one or two short sentences.", coding=True)
 
 
 def build_project(goal, report, run_id, say, own=False, team=""):

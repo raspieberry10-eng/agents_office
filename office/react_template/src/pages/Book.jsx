@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import config from "../config.json";
 import { get, send } from "../api.js";
 import { Field, Section } from "../ui.jsx";
+import content from "../content.json";
+import { token } from "../token.js";
 
 const api = (name) => `${config.api}/api/${config.slug}/${name}`;
 
@@ -18,7 +20,8 @@ function RequestForm({ collection, lists }) {
     setBusy(true);
     setNote("Sending...");
     try {
-      await send(api(collection.name), Object.fromEntries(new FormData(form)));
+      const account = content.online ? { _token: token() } : {};
+      await send(api(collection.name), { ...Object.fromEntries(new FormData(form)), ...account });
       form.reset();
       setNote("Thank you, we received it.");
     } catch (error) {
@@ -57,8 +60,11 @@ export default function Book() {
           <div className="grid">
             {lists[c.name].map((row) => (
               <article className="card" key={row.id || row.data.name}>
+                <span className="initial">{row.data.name.charAt(0).toUpperCase()}</span>
                 <h3>{row.data.name}</h3>
-                {c.fields.slice(1).map((f) => row.data[f.name] && <p key={f.name}>{f.label}: {row.data[f.name]}</p>)}
+                {c.fields.slice(1).map((f) => row.data[f.name] &&
+                  <p key={f.name}>{f.type === "textarea" ? "" : `${f.label}: `}{row.data[f.name]}</p>)}
+                <button className="button small" onClick={() => document.querySelector("form.panel")?.scrollIntoView({ behavior: "smooth" })}>{config.link}</button>
               </article>
             ))}
             {!lists[c.name].length && <p>Nothing here yet.</p>}

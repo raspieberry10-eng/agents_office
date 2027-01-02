@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { address, get, send } from "../api.js";
 import { Section } from "../ui.jsx";
+import content from "../content.json";
+import { token } from "../token.js";
 
 const price = (p) => (p.price > 0 ? `Rs ${p.price}` : "Price on request");
 
@@ -8,6 +10,8 @@ export default function Shop() {
   const [products, setProducts] = useState(null);
   const [cart, setCart] = useState({});
   const [note, setNote] = useState("");
+  const [word, setWord] = useState("");
+  const listed = (products || []).filter((p) => `${p.name} ${p.description}`.toLowerCase().includes(word.toLowerCase()));
   useEffect(() => { get(address("products")).then(setProducts).catch((e) => setNote(e.message)); }, []);
 
   const change = (id, by) => setCart((c) => ({ ...c, [id]: Math.max(0, Math.min(99, (c[id] || 0) + by)) }));
@@ -25,7 +29,7 @@ export default function Shop() {
     };
     setNote("Sending...");
     try {
-      await send(address("submit"), data);
+      await send(address("submit"), content.online ? { ...data, _token: token() } : data);
       form.reset();
       setCart({});
       setNote("Thank you, your order was received.");
@@ -36,12 +40,14 @@ export default function Shop() {
 
   return (
     <Section title="Shop">
+      <input placeholder="Search products" value={word} onChange={(e) => setWord(e.target.value)} />
       <div className="shop">
         <div className="grid">
           {!products && <p>Loading...</p>}
           {products && !products.length && <p>No products yet.</p>}
-          {(products || []).map((p) => (
+          {listed.map((p) => (
             <article className="card" key={p.id}>
+              <span className="initial">{p.name.charAt(0).toUpperCase()}</span>
               <h3>{p.name}</h3>
               <p>{p.description}</p>
               <p className="price">{price(p)}</p>

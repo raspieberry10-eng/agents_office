@@ -24,6 +24,8 @@ Design the data of this app. Reply with JSON only, in this shape:
                {{"name": "date", "label": "Date", "type": "date", "required": true}}]}}]}}
 Rules: "catalog" = things the owner lists (its first field is "name"); "request" = what visitors send.
 1 or 2 catalogs and 1 or 2 requests that fit THIS goal, at most 6 fields each. Types: {types}.
+Every catalog also has a field {{"name": "description", "label": "Description", "type": "textarea"}}, and each seed row
+fills it with two helpful sentences.
 "choice" needs "options". "ref" needs "from" (a catalog). Give 4 seed rows per catalog.
 The seed must not invent names of people, businesses or brands, addresses, phone numbers or prices:
 use plain generic words such as "Branch 1", "Morning class" or "General Physician". Never ask visitors for passwords or card details."""

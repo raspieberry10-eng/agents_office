@@ -7,3 +7,4 @@ node_modules/
 cloud/AGENTS.md
 cloud/CLAUDE.md
 .env
+outputs/
