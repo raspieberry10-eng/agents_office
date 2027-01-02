@@ -1,10 +1,12 @@
 """Tiny web server: serves the dashboard (office/static) and a small JSON API."""
 import json
+import re
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock
 
+from .agents import make_agent
 from . import auth, cloud, config, db, edit, errors, mail, mcp, site, tools, workflow
 
 STATIC = Path(__file__).parent / "static"
@@ -33,6 +35,44 @@ def team_notes(run_id):
                      for r in rows if r["agent"] in BUILDERS)
 
 
+def corrections(edits):
+    """What the Owner rewrote in the agents' answers, for the Developer agent."""
+    if not isinstance(edits, dict):
+        return ""
+    names = {**{k: v[0] for k, v in config.SPECIALISTS.items()}, **config.HEADS}
+    lines = [f"{names[k]}: {' '.join(str(v).split())[:300]}" for k, v in edits.items() if k in names and str(v).strip()]
+    return "\n".join(lines)[:1500]
+
+
+def ask_head(body):
+    """A follow-up question of the Owner to one department head."""
+    head, question = str(body.get("head", "")), str(body.get("question", "")).strip()[:400]
+    if head not in config.HEADS or not question:
+        raise ValueError("choose a department and write a question")
+    agent = make_agent(config.HEADS[head], "The Owner asks a follow-up question. Answer it in at most 5 short lines, "
+                                           "one per line, in simple words.")
+    answer = agent.invoke({"task": f"Goal: {str(body.get('goal', ''))[:300]}\nWhat your department wrote:\n"
+                                   f"{str(body.get('notes', ''))[:3000]}\nThe Owner's question: {question}"})
+    return {"head": head, "question": question, "answer": answer}
+
+
+EMAIL = re.compile(r"[^\s@<>,;]{1,64}@[^\s@<>,;]{1,120}\.[A-Za-z]{2,}")
+
+
+def email_report(body):
+    """Send the report to the Owner, or to one address the signed-in Owner typed."""
+    to, text = str(body.get("to", "")).strip(), str(body.get("text", "")).strip()
+    if to and not EMAIL.fullmatch(to):
+        raise ValueError("this email address is not valid")
+    if to and not auth.enabled():
+        raise ValueError("set a login first: without it, anyone could send email from your office")
+    if not text:
+        raise ValueError("there is no report to send")
+    if not mail.send(f"Report: {str(body.get('goal', ''))[:120]}", text, to or None):
+        raise ValueError("the email could not be sent, check the Brevo settings")
+    return {"sent": True}
+
+
 def approve(body, say=None):
     """The Owner approves or rejects one tool. Only an approved tool runs, and only once."""
     run_id, tool = int(body.get("run_id", 0)), str(body.get("tool", ""))
@@ -57,6 +97,9 @@ def approve(body, say=None):
     if details:  # first, because long notes are cut at the end
         team = (f"Owner's answers: {details} (these are facts; never show budgets or internal numbers on the "
                 f"website)\n{team}")
+    changed = corrections(body.get("edits"))
+    if changed:  # first, so they are not cut off
+        team = f"The Owner corrected these answers, follow them over anything else:\n{changed}\n{team}"
     record("APPROVED")
     try:
         out = tools.run_tool(tool, goal, report, run_id, team=team, **({"say": say} if say else {}))
@@ -179,6 +222,13 @@ class Handler(BaseHTTPRequestHandler):
                 errors.record("saving an agent's job", e)
                 return self._send(json.dumps({"error": str(e)[:200]}), "application/json", 500)
             return self._send('{"ok": true}', "application/json")
+        if self.path in ("/api/ask", "/api/email"):
+            try:
+                result = (ask_head if self.path == "/api/ask" else email_report)(self._body())
+            except Exception as e:
+                errors.record(self.path, e)
+                return self._send(json.dumps({"error": friendly(e)[:200]}), "application/json", 400)
+            return self._send(json.dumps(result), "application/json")
         if self.path == "/api/screen":
             try:
                 page = self._body()

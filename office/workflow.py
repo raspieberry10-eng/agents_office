@@ -243,11 +243,15 @@ def build_office(emit, run_id):
 
     # 4. CEO merges everything into a short report for the owner
     def report(state):
-        ceo = make_agent("CEO", "Write the report to the owner as exactly 5 bullets, one per department in this "
-                                "order: COO, CFO, CSO, CTO, CMO. Start each bullet with the role in bold. Max 20 "
-                                "words per bullet, simple words. Each bullet says what that department will do, "
-                                "never what is missing. The CMO bullet is one plain sentence of at most 15 words that anyone understands: which customers we "
-                                "want and where we will advertise. No marketing words such as branding, premium or positioning.")
+        ceo = make_agent("CEO", "Write the report to the owner as exactly 6 bullets, each on a single line, each starting "
+                                "with its label in bold. First bullet, label Summary: one sentence of at most 30 words saying what "
+                                "we will build or do, and for whom. Then one bullet per department in this order: COO, CFO, CSO, "
+                                "CTO, CMO, each with 2 or 3 short sentences, 30 to 45 words together, saying what that department "
+                                "will do, how, and why it helps the owner. Never say what is missing. Write for a business owner who "
+                                "knows no technical or business jargon: no words such as MVP, sprint, CI/CD, micro-frontend or "
+                                "variance. No numbers, dates, days, distances or money unless the objective itself states them. "
+                                "Promise no feature the objective does not ask for: department answers often suggest extras (add-ons, offers, checks, AI tools), leave every one of them out. Start each department bullet with 'We will', never with a team name. The CMO bullet says which customers we want and "
+                                "where we will advertise, with no marketing words such as branding, premium or positioning.")
         answers = {role: r["answer"] for role, r in state["departments"].items()}
         plan = state["departments"]["CMO"].get("plan")
         if plan:  # the CMO line of the report comes from the Marketing Plan
@@ -255,7 +259,7 @@ def build_office(emit, run_id):
                               f"Where we advertise: {', '.join(plan['channels'])}.")
         written = work("REPORT", ceo, f"Objective: {state['objective']}\nDepartment answers: {answers}\n"
                                    f"Messages between departments: {state['messages']}", stage="report",
-                    spare="\n".join(f"- **{role}:** {' '.join(a.split())[:160]}" for role, a in answers.items()))
+                    spare="\n".join(f"- **{role}:** {' '.join(a.split())[:300]}" for role, a in answers.items()))
         return written
 
     return (RunnablePassthrough.assign(tasks=RunnableLambda(plan))

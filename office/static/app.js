@@ -111,7 +111,7 @@ function reportHtml(text) {
     const m = s.match(/^\*\*(.+?)\*\*:?\s*(.*)$/);
     const [label, body] = m ? [m[1].replace(/:$/, ""), m[2]] : ["", s];
     const wide = !(label in DEPARTMENTS);
-    return `<div class="tile${wide ? " wide" : ""}" style="animation-delay:${i * 120}ms">
+    return `<div class="tile${wide ? " wide" : ""}${label === "Summary" ? " sum" : ""}" style="animation-delay:${i * 120}ms">
       ${label ? `<b>${esc(label)}</b>` : ""}<p>${md(body)}</p></div>`;
   }).join("");
 }
@@ -140,6 +140,8 @@ function showTasks(tasks) {
         <div class="tag">Task from CEO</div><div class="task">${md(tasks[k])}</div>
         <div class="answer"><div class="tag g">${k} answer</div>
           <div class="ans"><div class="sk" style="width:80%"></div><div class="sk" style="width:55%"></div></div></div>
+        <div class="chat" data-head="${k}"><div class="log"></div>
+          <input maxlength="400" placeholder="Ask the ${k} a follow-up question"><button data-act="ask">Ask</button></div>
         <div class="hint">Specialist notes (click a name to open)</div>
         
         <div class="team">${team(k).map(s => `<details class="note" id="t-${s.id}"><summary>${s.name}</summary>
@@ -163,6 +165,9 @@ function onExtra(e) {                // reviews, messages between departments, a
     const flag = $("t-" + e.target).querySelector(".flag");
     flag.textContent = flag.textContent.replace("Sent back", "Revised after review");
   }
+  if (e.type === "edit") showEdit(e.id, e.text);
+  if (e.type === "chat") document.querySelector(`.chat[data-head="${e.head}"] .log`).insertAdjacentHTML("beforeend",
+    `<div class="msg"><b>You:</b> ${esc(e.question)}<div class="reply"><b>${e.head}:</b>${bullets(e.answer)}</div></div>`);
   if (e.type === "message") {
     if (!$("talk").innerHTML) $("talk").innerHTML = '<div class="card"><h3>Messages between departments</h3></div>';
     $("talk").firstChild.insertAdjacentHTML("beforeend",
@@ -305,7 +310,8 @@ async function decide(el, decision) {
   if (mine && decision === "approve") { mine.done[el.dataset.tool] = { pending: true }; keep(mine); }
   out.innerHTML = decision === "approve" ? "Working " + thinking : "";
   try {
-    const res = await approveWithLog({ ...current, tool: el.dataset.tool, decision, details: $("details").value.trim() }, out);
+    const edits = Object.fromEntries((mine ? mine.events : []).filter(e => e.type === "edit").map(e => [e.id, e.text]));
+    const res = await approveWithLog({ ...current, edits, tool: el.dataset.tool, decision, details: $("details").value.trim() }, out);
     if (res.error) throw res.error;
     const steps = res.status === "REJECTED" ? "" : out.querySelector(".joblog").outerHTML;
     const { admin_password, ...safe } = res;          // the admin password is never stored
@@ -431,21 +437,21 @@ function onEvent(e) {
     current.report = out;
     setStatus("CEO", "done", "Report sent"); setLine("OWNER", "back");
     setTimeout(() => setLine("OWNER", "ok"), 1500);
-    $("final").innerHTML = `<div class="card final"><h3>CEO &rarr; Owner: final report</h3><div class="tiles">${reportHtml(out)}</div></div>`;
+    $("final").innerHTML = `<div class="card final"><h3>CEO &rarr; Owner: final report</h3><div class="tiles">${reportHtml(out)}</div>
+      <div class="tools"><button data-act="pdf">Download PDF</button>
+        <input type="email" placeholder="Email to (empty = you)"><button data-act="mail">Email report</button><span></span></div></div>`;
     document.querySelector("main").classList.add("finished");   // report moves above the chart
     drawLines();
     $("final").scrollIntoView({ behavior: "smooth", block: "start" });
   } else if (id in DEPARTMENTS) {
     if (start) { busy(id, "working"); return setLine(id, "on"); }
-    $("c-" + id).querySelector(".ans").innerHTML = bullets(out);
+    showEdit(id, out, true);
     document.querySelector(`.tab[data-k="${id}"]`).classList.add("ready");
     setStatus(id, "done", "Report ready"); setLine(id, "back");
     setTimeout(() => setLine(id, "ok"), 1200);
   } else {                                      // a specialist
     if (start) { busy(id, "working"); return setLine(id, "on"); }
-    const note = $("t-" + id);
-    note.querySelectorAll("ul,.wait").forEach(e => e.remove());
-    note.insertAdjacentHTML("beforeend", bullets(out));
+    showEdit(id, out, true);
     setStatus(id, "done", "Done"); setLine(id, "ok");
   }
 }
@@ -518,6 +524,91 @@ function restore(at) {
       '<p class="muted">The admin password was shown only once and is not kept.</p>');
   });
 }
+
+// ---------- edit, ask, download, email: one click handler, so they also work on a restored page ----------
+// an agent's answer with its Edit button (`fresh`: written by the agent, so the button is allowed)
+function showEdit(id, text, fresh) {
+  const head = id in DEPARTMENTS;
+  const box = head ? $("c-" + id).querySelector(".ans") : $("t-" + id);
+  box.querySelectorAll(":scope > ul, :scope > .wait, :scope > .sk, :scope > .editor, :scope > .edit").forEach(e => e.remove());
+  box.insertAdjacentHTML("beforeend", bullets(text) + `<button class="edit" data-act="edit" data-id="${id}">${fresh ? "Edit" : "Edit (changed by you)"}</button>`);
+  box.dataset.raw = text;
+}
+function record(event) {
+  if (!kept) return onExtra(event);
+  kept.events.push(event); keep(); onExtra(event); share(kept);
+}
+// the run on screen as plain text, for the email
+function reportText() {
+  const plain = el => [...el.querySelectorAll("li")].map(li => "- " + li.textContent.trim()).join("\n");
+  const parts = [`Goal: ${current.goal}`, "CEO REPORT\n" + [...document.querySelectorAll("#final .tile")]
+    .map(t => t.textContent.trim().replace(/\s+/g, " ")).join("\n")];
+  Object.keys(DEPARTMENTS).forEach(k => parts.push(`${k}\n${plain($("c-" + k).querySelector(".ans"))}`));
+  const plan = $("t-MPLAN").cloneNode(true);
+  plan.querySelectorAll("summary,button").forEach(e => e.remove());
+  plan.querySelectorAll("li,h4,p,tr").forEach(e => e.append("\n"));
+  plan.querySelectorAll("td,th").forEach(e => e.append("  |  "));
+  parts.push("MARKETING PLAN\n" + plan.textContent.replace(/[ \t]*\n\s*/g, "\n").trim());
+  return parts.join("\n\n");
+}
+// the whole run on a clean page; the browser's print window saves it as a PDF
+function printReport() {
+  const copy = el => { const c = el.cloneNode(true); c.querySelectorAll("button,input,summary,.flag,.sk").forEach(e => e.remove()); return c.innerHTML; };
+  const departments = Object.keys(DEPARTMENTS).map(k => `<h2>${k} - ${esc(DEPARTMENTS[k])}</h2>${copy($("c-" + k).querySelector(".ans"))}
+    ${team(k).map(s => `<h3>${esc(s.name)}</h3>${copy($("t-" + s.id))}`).join("")}${copy($("c-" + k).querySelector(".chat .log"))}`).join("");
+  const page = window.open("", "_blank");
+  if (!page) return alert("Please allow pop-ups for this site, then try again.");
+  page.document.write(`<!doctype html><meta charset="utf-8"><title>Report - ${esc(current.goal)}</title>
+    <style>body{font:14px/1.5 Arial,sans-serif;max-width:760px;margin:24px auto;color:#111}h2{border-bottom:2px solid #333;margin-top:28px}
+    h3{margin-bottom:4px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:5px;text-align:left;vertical-align:top}
+    .tile b{display:block;margin-top:10px}</style><h1>${esc(current.goal)}</h1><h2>CEO report</h2>
+    ${copy(document.querySelector("#final .tiles"))}${departments}`);
+  page.document.close();
+  page.focus();
+  page.print();
+}
+async function post(url, body) {
+  const res = await fetch(url, { method: "POST", body: JSON.stringify(body) });
+  return res.json().catch(() => ({ error: "the server did not answer" }));
+}
+document.addEventListener("click", async event => {
+  const button = event.target.closest("button[data-act]");
+  if (!button) return;
+  const act = button.dataset.act;
+  if (act === "edit") {
+    const id = button.dataset.id, box = button.parentElement;
+    box.querySelectorAll(":scope > ul").forEach(e => e.remove());
+    button.insertAdjacentHTML("beforebegin", `<div class="editor"><textarea rows="6" maxlength="1500"></textarea>
+      <button data-act="save" data-id="${id}">Save</button></div>`);
+    box.querySelector(".editor textarea").value = box.dataset.raw;
+    button.remove();
+  } else if (act === "save") {
+    const text = button.parentElement.querySelector("textarea").value.trim();
+    record({ type: "edit", id: button.dataset.id, text: text || button.closest("[data-raw]").dataset.raw });
+  } else if (act === "ask") {
+    const chat = button.closest(".chat"), input = chat.querySelector("input"), head = chat.dataset.head;
+    const question = input.value.trim();
+    if (!question) return input.focus();
+    button.disabled = true; button.textContent = "Thinking...";
+    const panel = chat.closest(".panel").cloneNode(true);
+    panel.querySelectorAll("button,input").forEach(e => e.remove());
+    const res = await post("/api/ask", { head, question, goal: current.goal, notes: panel.textContent.replace(/\s+/g, " ") });
+    button.disabled = false; button.textContent = "Ask";
+    if (res.error) return alert("Error: " + res.error);
+    input.value = "";
+    record({ type: "chat", head, question: res.question, answer: res.answer });
+  } else if (act === "pdf") {
+    printReport();
+  } else if (act === "mail") {
+    const bar = button.parentElement, note = bar.querySelector("span");
+    button.disabled = true; note.textContent = "Sending...";
+    const res = await post("/api/email", { to: bar.querySelector("input").value.trim(), goal: current.goal, text: reportText() });
+    button.disabled = false; note.textContent = res.error ? "Error: " + res.error : "Sent.";
+  }
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "Enter" && e.target.matches(".chat input")) e.target.parentElement.querySelector("button").click();
+});
 
 // ---------- start ----------
 async function init() {

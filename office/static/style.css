@@ -69,6 +69,8 @@ main{display:flex;flex-direction:column;max-width:1100px;margin:0 auto;padding:2
 .tile p{margin:6px 0 0}
 .tile.wide{grid-column:1/-1;border-top:0;border-left:3px solid var(--warn)}
 .tile.wide b{color:var(--warn)}
+.tile.wide.sum{border-left-color:var(--a)}
+.tile.wide.sum b{color:var(--a)}
 .tabs{display:flex;gap:8px;flex-wrap:wrap;margin:24px 0 10px}
 .tab{flex:1;min-width:130px;position:relative;text-align:left;padding:10px 16px;border-radius:10px;cursor:pointer;font:inherit;color:var(--txt);background:var(--card);border:1px solid var(--line)}
 .tab b{display:block}
@@ -218,3 +220,13 @@ border-left:1px solid var(--line);box-shadow:-20px 0 50px rgba(0,0,0,.45);paddin
 .note.plan[open]{padding-bottom:12px}
 #history .run .open{margin:4px 14px 12px;padding:6px 14px;border-radius:8px;border:1px solid var(--a);background:transparent;color:inherit;font:inherit;cursor:pointer}
 #history .run .open:hover{background:var(--a);color:#fff}
+/* edit, ask, download, email */
+.edit{display:block;margin:6px 16px 12px;padding:3px 12px;border-radius:7px;border:1px solid var(--line);background:transparent;color:var(--mut);font:inherit;font-size:13px;cursor:pointer}
+.answer .edit{margin:8px 0 0}
+.editor{margin:8px 16px 12px}.answer .editor{margin:8px 0 0}
+.editor textarea{width:100%;font:inherit;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--txt)}
+.chat{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}.chat .log{flex-basis:100%}
+.chat input,.tools input{flex:1;min-width:200px;font:inherit;padding:8px 12px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--txt)}
+.chat button,.tools button,.editor button{font:inherit;padding:7px 18px;border-radius:8px;border:1px solid var(--a);background:var(--a);color:#fff;cursor:pointer}
+.chat button:disabled,.tools button:disabled{opacity:.5}
+.tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:16px}
