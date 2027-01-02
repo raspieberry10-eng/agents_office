@@ -302,8 +302,17 @@ def api_notes(base, slug, design=None):
     return "\n".join(lines) + "\n"
 
 
+DESIGN_BY = 170  # online: the second by which Claude's pages and design must be ready
+
+
 def build(developer, reviewer, goal, report, run_id, sites_folder, say=quiet, limit=None, own=False, team="", planner=None, devops=None):
     planner = planner or developer
+    started = time.time()
+
+    def left(most):
+        """Seconds Claude may take. Online the request ends at 300, and GitHub and Vercel still need their time."""
+        return max(0, min(most, DESIGN_BY - (time.time() - started))) if os.getenv("VERCEL") else None
+
     brief = goal  # what the content, backend and products are designed from
     if team:
         names = ", ".join(line.split(":")[0] for line in team.splitlines() if ":" in line)
@@ -320,7 +329,8 @@ def build(developer, reviewer, goal, report, run_id, sites_folder, say=quiet, li
     content = write_content(developer, reviewer, goal, report, say, limit,
                             features("own" if design else "shop" if cloud.enabled() and not own else "none", design))
     if designer.enabled():
-        content["pages"] = designer.more_pages(brief[:2000], content, say)
+        content["pages"] = in_time({"the extra pages": (lambda: designer.more_pages(brief[:2000], content, say), [])},
+                                   left(45), say)["the extra pages"]
     if design:
         say("Database agent is creating the database and APIs...")
         # a problem here never stops the build: a simpler backend is tried, then the website goes live without one
@@ -357,7 +367,8 @@ def build(developer, reviewer, goal, report, run_id, sites_folder, say=quiet, li
     standard = dict(files)  # kept, in case the new design cannot be built online
     made = {}
     if designer.enabled():
-        made = designer.write(brief[:2000], files, content, sites_folder / ".check", say)
+        work = lambda: designer.write(brief[:2000], files, content, sites_folder / ".check", say)
+        made = in_time({"the new design": (work, {})}, left(100), say)["the new design"]
         if made:
             files.update(made)
             checks.append("own design written by Claude and test-built")
