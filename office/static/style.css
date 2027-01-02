@@ -188,10 +188,11 @@ border-left:1px solid var(--line);box-shadow:-20px 0 50px rgba(0,0,0,.45);paddin
 .login button:disabled{opacity:.5}
 .login .err{text-align:center;font-size:14px;margin-top:12px;min-height:21px}
 .site{width:100%;height:420px;border:1px solid #2a3344;border-radius:10px;background:#fff;margin-top:8px}
-.site-row{padding:10px 12px}.site-row b{display:block;margin-bottom:8px}
-.site-row button{margin-right:8px;padding:4px 12px;border-radius:7px;border:1px solid var(--mut);background:transparent;color:inherit;font:inherit;cursor:pointer}
+.site-row{padding:10px 12px;display:flex;flex-wrap:wrap;align-items:center;gap:6px}.site-row b{flex-basis:100%;margin-bottom:2px}
+.site-row button{padding:4px 9px;font-size:13px;white-space:nowrap;border-radius:7px;border:1px solid var(--mut);background:transparent;color:inherit;font-family:inherit;cursor:pointer}
+.site-row .change{flex-basis:100%}
 .site-row button.del{border-color:#e05a4f;color:#e05a4f}
-.site-row a{margin:0 10px 0 0;color:var(--a)}.site-row ul{margin:6px 0;padding-left:18px;overflow-wrap:anywhere}
+.site-row a{margin-right:4px;color:var(--a)}.site-row ul{flex-basis:100%;margin:0;padding-left:18px;overflow-wrap:anywhere}
 .joblog{flex-basis:100%;margin:10px 0;padding:0;list-style:none;font-size:13px}.joblog li{padding:4px 0;border-bottom:1px solid #2a3344}.joblog time{opacity:.6;margin-right:8px}.joblog pre{max-height:220px;overflow:auto;white-space:pre-wrap}
 #history .clear{margin-top:14px;width:100%;padding:9px;border-radius:8px;border:1px solid #c0392b;background:transparent;color:#c0392b;font:inherit;font-weight:600;cursor:pointer}
 #history .clear:hover{background:#c0392b;color:#fff}

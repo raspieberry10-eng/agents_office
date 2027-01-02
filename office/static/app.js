@@ -375,7 +375,7 @@ async function toggleHistory() {
   box.innerHTML = `<div class="hhead"><h3>History</h3><button id="histClose" aria-label="Close">&times;</button></div>
     ${Array.isArray(sites) && sites.length ? `<h4>Websites</h4>${sites.map(s => `<div class="run site-row"><b>${esc(s.goal)}</b>
         <a href="${esc(s.link)}" target="_blank" rel="noopener">Open</a>
-        <button data-site="${esc(s.slug)}">Orders</button><button data-change="${esc(s.slug)}">Change</button><button data-pass="${esc(s.slug)}">New password</button><button class="del" data-del="${esc(s.slug)}">Delete</button><ul></ul></div>`).join("")}` : ""}
+        <button data-site="${esc(s.slug)}">Orders</button><button data-change="${esc(s.slug)}">Change</button><button data-pass="${esc(s.slug)}" title="Make a new admin password">Password</button><button class="del" data-del="${esc(s.slug)}">Delete</button><ul></ul></div>`).join("")}` : ""}
     ${runs.length || activity.length ? '<button id="histClear" class="clear">Clear history</button>' : ""}
     <h4>Past runs</h4>${runs.map(r => `<details class="run"><summary><b>${esc(r.goal)}</b>
         <span class="pill ${r.status === "FAILED" ? "bad" : ""}">${nice(r.status)}</span>
