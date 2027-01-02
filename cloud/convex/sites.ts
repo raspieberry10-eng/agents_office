@@ -49,6 +49,18 @@ export const remove = mutation({
   },
 });
 
+// the Owner of the office gives a website a new admin password when the old one is lost
+export const resetPassword = mutation({
+  args: { secret: v.string(), slug: v.string(), adminKey: v.string() },
+  handler: async (ctx, args) => {
+    check(args.secret);
+    const site = await ctx.db.query("sites").withIndex("by_slug", (q) => q.eq("slug", args.slug)).unique();
+    if (!site?.adminKey) return false; // a plain page has no admin panel
+    await ctx.db.patch(site._id, { adminKey: args.adminKey });
+    return true;
+  },
+});
+
 // removes the entry the office's own test sent
 export const removeTests = mutation({
   args: { secret: v.string(), slug: v.string() },
@@ -119,11 +131,12 @@ export const manage = internalMutation({
   args: {
     slug: v.string(), key: v.string(), action: v.optional(v.string()), id: v.optional(v.string()),
     status: v.optional(v.string()), name: v.optional(v.string()), price: v.optional(v.number()),
-    description: v.optional(v.string()),
+    description: v.optional(v.string()), newKey: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const site = await ctx.db.query("sites").withIndex("by_slug", (q) => q.eq("slug", args.slug)).unique();
     if (!site?.adminKey || site.adminKey !== args.key) return null;
+    if (args.newKey) await ctx.db.patch(site._id, { adminKey: args.newKey });
     const orders = () => ctx.db.query("submissions").withIndex("by_slug", (q) => q.eq("slug", args.slug))
       .order("desc").take(MAX_PER_SITE);
     const items = () => ctx.db.query("products").withIndex("by_slug", (q) => q.eq("slug", args.slug)).take(MAX_PRODUCTS);

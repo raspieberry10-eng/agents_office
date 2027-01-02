@@ -1,6 +1,8 @@
 """Pages the Developer agent wrote: checks, the script that saves their forms, and their saved orders."""
+import hashlib
 import json
 import re
+import secrets
 import shutil
 import subprocess
 import tempfile
@@ -75,6 +77,15 @@ def sites():
 def delete(slug):
     """Remove one website and its orders from the database. Its GitHub repo and Vercel project stay."""
     cloud._call("mutation", "sites:remove", {"slug": slug})
+
+
+def new_password(slug):
+    """A new admin password for one website, shown once; only its hash is stored."""
+    password = secrets.token_urlsafe(9)
+    key = hashlib.sha256(password.encode()).hexdigest()
+    if not cloud._call("mutation", "sites:resetPassword", {"slug": slug, "adminKey": key}):
+        raise ValueError("This website has no admin panel.")
+    return password
 
 
 def submissions(slug):

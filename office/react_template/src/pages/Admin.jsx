@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { address, send } from "../api.js";
 import { Field, Section } from "../ui.jsx";
-import Login from "./Login.jsx";
+import Login, { Account } from "./Login.jsx";
 
 const pad = (n) => String(n).padStart(2, "0");
 
@@ -50,6 +50,7 @@ export default function Admin() {
   const [password, setPassword] = useState("");
   const [note, setNote] = useState("");
   const [editing, setEditing] = useState({});
+  const [word, setWord] = useState("");
 
   async function call(change, secret = password) {
     try {
@@ -63,6 +64,14 @@ export default function Admin() {
     }
   }
   if (!data) return <Login onPassword={(p) => call({}, p)} note={note} />;
+
+  async function changePassword(next) {
+    const ok = await call({ action: "password", newPassword: next });
+    if (ok) setPassword(next);
+    return ok;
+  }
+  const signOut = () => { setData(null); setPassword(""); setNote(""); };
+  const found = (r) => (r.status + " " + Object.values(r.data).join(" ")).toLowerCase().includes(word.toLowerCase());
 
   async function save(event, collection) {
     event.preventDefault();
@@ -82,6 +91,7 @@ export default function Admin() {
           <article className="card" key={c.name}><h3>{data.records[c.name].length}</h3><p>{c.label}</p></article>
         ))}
       </div>
+      <input placeholder="Search" value={word} onChange={(e) => setWord(e.target.value)} />
       {data.collections.map((c) => {
         const dated = c.kind === "request" && c.fields.find((f) => f.type === "date");
         const row = editing[c.name];
@@ -90,7 +100,7 @@ export default function Admin() {
             <h2>{c.label}</h2>
             {dated && <Calendar rows={data.records[c.name]} field={dated.name} />}
             <div className="rows">
-              {data.records[c.name].map((r) => (
+              {data.records[c.name].filter(found).map((r) => (
                 <div className="row" key={r.id}>
                   <div>
                     {c.kind === "request" && <small>{new Date(r.created).toLocaleString()}</small>}
@@ -119,6 +129,7 @@ export default function Admin() {
           </div>
         );
       })}
+      <Account onChange={changePassword} onSignOut={signOut} />
     </Section>
   );
 }

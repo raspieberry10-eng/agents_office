@@ -41,7 +41,7 @@ export function Faq({ items }) {
 }
 
 // one field of a form, described by the project's data design
-export function Field({ field, lists, value }) {
+export function Field({ field, lists, value, min }) {
   const props = { name: field.name, required: field.required, defaultValue: value || "" };
   let input;
   if (field.type === "choice" || field.type === "ref") {
@@ -55,7 +55,7 @@ export function Field({ field, lists, value }) {
   } else if (field.type === "textarea") {
     input = <textarea {...props} />;
   } else {
-    input = <input {...props} type={field.type} />;
+    input = <input {...props} type={field.type} min={field.type === "date" ? min : undefined} />;
   }
   return <label>{field.label}{input}</label>;
 }

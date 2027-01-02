@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { address, send } from "../api.js";
 import { Section } from "../ui.jsx";
-import Login from "./Login.jsx";
+import Login, { Account } from "./Login.jsx";
 
 export default function ShopAdmin() {
   const [data, setData] = useState(null);
@@ -22,6 +22,13 @@ export default function ShopAdmin() {
     }
   }
   if (!data) return <Login onPassword={(p) => call({}, p)} note={note} />;
+
+  async function changePassword(next) {
+    const ok = await call({ action: "password", newPassword: next });
+    if (ok) setPassword(next);
+    return ok;
+  }
+  const signOut = () => { setData(null); setPassword(""); setNote(""); };
 
   const orders = data.orders.map((o) => ({ ...o, fields: JSON.parse(o.data) }))
     .filter((o) => (o.status + " " + Object.values(o.fields).join(" ")).toLowerCase().includes(word.toLowerCase()));
@@ -82,6 +89,7 @@ export default function ShopAdmin() {
         <label>Description<textarea name="description" defaultValue={editing?.description || ""} /></label>
         <button className="button">Save product</button>
       </form>
+      <Account onChange={changePassword} onSignOut={signOut} />
     </Section>
   );
 }

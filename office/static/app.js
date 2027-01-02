@@ -375,7 +375,7 @@ async function toggleHistory() {
   box.innerHTML = `<div class="hhead"><h3>History</h3><button id="histClose" aria-label="Close">&times;</button></div>
     ${Array.isArray(sites) && sites.length ? `<h4>Websites</h4>${sites.map(s => `<div class="run site-row"><b>${esc(s.goal)}</b>
         <a href="${esc(s.link)}" target="_blank" rel="noopener">Open</a>
-        <button data-site="${esc(s.slug)}">Orders</button><button data-change="${esc(s.slug)}">Change</button><button class="del" data-del="${esc(s.slug)}">Delete</button><ul></ul></div>`).join("")}` : ""}
+        <button data-site="${esc(s.slug)}">Orders</button><button data-change="${esc(s.slug)}">Change</button><button data-pass="${esc(s.slug)}">New password</button><button class="del" data-del="${esc(s.slug)}">Delete</button><ul></ul></div>`).join("")}` : ""}
     ${runs.length || activity.length ? '<button id="histClear" class="clear">Clear history</button>' : ""}
     <h4>Past runs</h4>${runs.map(r => `<details class="run"><summary><b>${esc(r.goal)}</b>
         <span class="pill ${r.status === "FAILED" ? "bad" : ""}">${nice(r.status)}</span>
@@ -403,6 +403,14 @@ async function toggleHistory() {
   };
   box.querySelectorAll("[data-change]").forEach(b => b.onclick = () => {
     if (!b.parentElement.querySelector(".change")) changeBox(b.dataset.change, b.parentElement, b.parentElement.querySelector("b").textContent);
+  });
+  box.querySelectorAll("[data-pass]").forEach(b => b.onclick = async () => {
+    const name = b.parentElement.querySelector("b").textContent;
+    if (!confirm(`Make a new admin password for "${name}"? The old one will stop working.`)) return;
+    const reply = await post("/api/sites/password", { slug: b.dataset.pass });
+    b.parentElement.querySelector("ul").innerHTML = reply.password
+      ? `<li>New admin password: <b>${esc(reply.password)}</b><br>Copy it now, it is shown only once.</li>`
+      : `<li>${esc(reply.error || "It could not be changed.")}</li>`;
   });
   box.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
     const name = b.parentElement.querySelector("b").textContent;

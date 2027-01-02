@@ -5,7 +5,11 @@ import { Field, Section } from "../ui.jsx";
 
 const api = (name) => `${config.api}/api/${config.slug}/${name}`;
 
+// the visitor's own today, as a date box wants it
+const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+
 function RequestForm({ collection, lists }) {
+  const booking = /appoint|book|reserv/i.test(`${collection.name} ${collection.label}`);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   async function submit(event) {
@@ -25,7 +29,7 @@ function RequestForm({ collection, lists }) {
   return (
     <form className="panel narrow" onSubmit={submit}>
       <h3>{collection.label}</h3>
-      {collection.fields.map((f) => <Field key={f.name} field={f} lists={lists} />)}
+      {collection.fields.map((f) => <Field key={f.name} field={f} lists={lists} min={booking ? today() : undefined} />)}
       <button className="button" disabled={busy}>Send</button>
       <p className="note" role="status">{note}</p>
     </form>

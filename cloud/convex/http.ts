@@ -83,8 +83,11 @@ http.route({
     const text = (name: string) => (typeof body?.[name] === "string" ? (body[name] as string).slice(0, 400) : undefined);
     const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode((text("password") ?? "").slice(0, 100)));
     const key = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
+    const next = text("action") === "password" ? (text("newPassword") ?? "").slice(0, 100) : undefined;
+    if (next !== undefined && next.length < 8) return Response.json({ error: SHORT }, { status: 400, headers: open });
+    const newKey = next === undefined ? undefined : await hashed(next);
     const found = await ctx.runMutation(internal.sites.manage, {
-      slug: last(request), key, action: text("action"), id: text("id"), status: text("status"),
+      slug: last(request), key, newKey, action: text("action"), id: text("id"), status: text("status"),
       name: text("name"), description: text("description"),
       price: typeof body?.price === "number" ? body.price : undefined,
     });
@@ -92,6 +95,13 @@ http.route({
     return Response.json(found, { headers: open });
   }),
 });
+
+// the SHA-256 of a password: only this is stored
+async function hashed(password: string) {
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(password));
+  return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+const SHORT = "The new password needs at least 8 characters.";
 
 // projects with their own design: GET and POST /api/<slug>/<collection>, POST /apimanage/<slug>
 const open = { "Access-Control-Allow-Origin": "*" };
@@ -125,15 +135,20 @@ http.route({
   method: "POST",
   handler: httpAction(async (ctx, request) => {
     let password = "";
+    let next: string | undefined;
     const text = await request.text();
     try {
-      password = String(JSON.parse(text).password ?? "").slice(0, 100);
+      const body = JSON.parse(text);
+      password = String(body.password ?? "").slice(0, 100);
+      if (body.action === "password") next = String(body.newPassword ?? "").slice(0, 100);
     } catch {
       return Response.json({ error: "Bad request." }, { status: 400, headers: open });
     }
     const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(password));
     const key = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
-    const { status, ...rest } = await ctx.runMutation(internal.api.manage, { slug: last(request), key, body: text });
+    if (next !== undefined && next.length < 8) return Response.json({ error: SHORT }, { status: 400, headers: open });
+    const newKey = next === undefined ? undefined : await hashed(next);
+    const { status, ...rest } = await ctx.runMutation(internal.api.manage, { slug: last(request), key, body: text, newKey });
     return Response.json(rest, { status, headers: open });
   }),
 });

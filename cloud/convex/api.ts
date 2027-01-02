@@ -7,6 +7,8 @@ import { internal } from "./_generated/api";
 import { confirm, EMAIL } from "./confirm";
 
 const MAX_ROWS = 200;
+const BOOKING = /appoint|book|reserv/i;
+const RESOURCE = /doctor|dentist|table|car|vehicle|room|trainer|coach|teacher|stylist|barber|lawyer|staff|court/i;
 type Field = { name: string; label: string; type: string; required?: boolean; options?: string[]; from?: string };
 type Collection = { name: string; label: string; kind: "catalog" | "request"; fields: Field[] };
 
@@ -74,8 +76,17 @@ export const submit = internalMutation({
     // a booking blocks its time: the same date and time (and the same doctor, table, car...) cannot be booked twice
     const date = collection.fields.find((f) => f.type === "date");
     const time = collection.fields.find((f) => f.type === "time");
-    const same = [date, time, ...collection.fields.filter((f) => f.type === "ref")].map((f) => f?.name ?? "");
-    const booking = same.length > 2 || /appoint|book|reserv/.test(collection.name);
+    // who or what is taken: the doctor, table or car if the form has one, otherwise every list on the form
+    const refs = collection.fields.filter((f) => f.type === "ref");
+    const held = refs.filter((f) => RESOURCE.test(`${f.name} ${f.from}`));
+    const same = [date, time, ...(held.length ? held : refs)].map((f) => f?.name ?? "");
+    const named = BOOKING.test(`${collection.name} ${collection.label}`);
+    const booking = same.length > 2 || named;
+    // no bookings for a day that has passed (12 hours of room, so that "today" works in every time zone)
+    const earliest = new Date(Date.now() - 12 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    if (named && date && result.data[date.name] && result.data[date.name] < earliest) {
+      return { status: 400, error: "That date has passed. Please choose another." };
+    }
     if (date && time && booking && taken.some((r) => r.status !== "cancelled" &&
         same.every((name) => JSON.parse(r.data)[name] === result.data[name]))) {
       return { status: 409, error: "That time is already booked. Please choose another." };
@@ -89,11 +100,12 @@ export const submit = internalMutation({
 });
 
 export const manage = internalMutation({
-  args: { slug: v.string(), key: v.string(), body: v.string() },
+  args: { slug: v.string(), key: v.string(), body: v.string(), newKey: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const found = await find(ctx, args.slug);
     if (!found?.site.adminKey || found.site.adminKey !== args.key) return { status: 401, error: "Wrong password." };
     const body = JSON.parse(args.body) as { action?: string; collection?: string; id?: string; status?: string; data?: unknown };
+    if (args.newKey) await ctx.db.patch(found.site._id, { adminKey: args.newKey });
     const collection = found.collections.find((c) => c.name === body.collection);
     if (body.action && collection) {
       // the row is looked up among this website's own rows, so one website cannot change another's

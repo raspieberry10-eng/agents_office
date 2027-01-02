@@ -41,6 +41,9 @@ FALLBACK = {"title": "Our app", "link": "Order", "collections": [
 PEOPLE = re.compile(r"trainer|teacher|coach|instructor|owner|manager|staff|driver|contact|address|location")
 
 
+BOOKING = re.compile(r"appoint|book|reserv", re.I)
+
+
 def _word(value):
     return re.sub(r"[^a-z0-9_]", "", str(value).lower().replace(" ", "_"))[:30]
 
@@ -78,6 +81,13 @@ def clean_design(answer):
             if kind == "request" and not any(f["type"] == "email" for f in fields):
                 fields = [f for f in fields if f["name"] != "email"] + \
                          [{"name": "email", "label": "Email (for a confirmation)", "type": "email", "required": False}]
+            # a booking needs a time too, or the same day fills up with bookings nobody can tell apart
+            dates = [i for i, f in enumerate(fields) if f["type"] == "date"]
+            if kind == "request" and dates and BOOKING.search(f"{name} {c.get('label', '')}") \
+                    and not any(f["type"] == "time" for f in fields):
+                fields = [f for f in fields if f["name"] != "time"]
+                dates = [i for i, f in enumerate(fields) if f["type"] == "date"]
+                fields.insert(dates[0] + 1, _field("time", "Time", "time"))
             seed = []
             if kind == "catalog":
                 keys = {f["name"] for f in fields if f["type"] in ("text", "textarea")
